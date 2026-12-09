@@ -1,0 +1,23 @@
+# Credentials stay on this machine.
+congfig.txt
+ctpdemo.txt
+.env
+*.pem
+*.key
+
+# Local environments and CTP session dumps
+.venv/
+.venv312/
+__pycache__/
+*.pyc
+flow/
+
+# Vendor CTP / Ronghang binaries and SDK drops
+*.dll
+*.lib
+*.zip
+*.pyd
+vnpy_rohon_api/
+20230913_traderapi64_se_windows/
+20261103_traderapi64_se_windows/
+v6.7.13_20260225_trader/
