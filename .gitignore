@@ -1,6 +1,9 @@
 # Credentials stay on this machine.
 congfig.txt
+congfig_rx000.txt
+congfig_rx222.txt
 ctpdemo.txt
+sshkey.txt
 .env
 *.pem
 *.key
