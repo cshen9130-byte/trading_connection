@@ -27,7 +27,9 @@ def test_not_before_2100():
     assert rules.initial_open_allowed(datetime(2026, 12, 8, 20, 59, 59), open_at) is False
     assert rules.initial_open_allowed(datetime(2026, 12, 8, 21, 0, 0), open_at) is True
     assert rules.initial_open_allowed(datetime(2026, 12, 8, 21, 0, 2), open_at) is True
-    assert rules.initial_open_allowed(datetime(2026, 12, 8, 21, 0, 3), open_at) is False
+    assert rules.initial_open_allowed(datetime(2026, 12, 8, 21, 9, 59), open_at) is True
+    assert rules.initial_open_allowed(datetime(2026, 12, 8, 21, 10, 0), open_at) is True
+    assert rules.initial_open_allowed(datetime(2026, 12, 8, 21, 10, 1), open_at) is False
 
 
 def test_session_starts_the_night_before():
@@ -114,8 +116,9 @@ def test_launch_skips_a_repeat_and_a_miss():
     }
     assert rules.launch_action(run, datetime(2026, 12, 7, 20, 59, 59)) == "open"
     assert rules.launch_action(run, datetime(2026, 12, 7, 20, 0, 0)) is None
+    assert rules.launch_action(run, datetime(2026, 12, 7, 21, 5, 0)) == "open"
     missed = dict(run)
-    assert rules.launch_action(missed, datetime(2026, 12, 7, 21, 5, 0)) == "open-missed"
+    assert rules.launch_action(missed, datetime(2026, 12, 7, 21, 10, 1)) == "open-missed"
     done = dict(run)
     done["open_state"] = "sent"
     assert rules.launch_action(done, datetime(2026, 12, 7, 21, 0, 1)) is None

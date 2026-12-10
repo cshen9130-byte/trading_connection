@@ -1,16 +1,19 @@
 # -*- coding: utf-8 -*-
-"""Local bridge the desk uses to arm a follow run.
+"""Order service for the desk. This process runs on the trading server.
 
-Listens on 127.0.0.1 only. A run with a signal is watched here. About a
-minute before 21:00 or 14:59:50 this process starts signal_execute.py with
-the Ronghang Python. It does not send an order itself.
+It listens on 127.0.0.1 only. The desk reaches it through an SSH tunnel
+and does not run a second copy on the office PC. A run with a signal is
+watched here. About a minute before 21:00 or 14:55 this process starts
+signal_execute.py. It does not send an order itself.
 """
 from __future__ import annotations
 
 import ctypes
 import json
 import re
+import socket
 import subprocess
+import sys
 import threading
 import time
 import traceback
@@ -72,7 +75,7 @@ def _load() -> bool:
         return True
     try:
         _runs = json.loads(STATE_PATH.read_text(encoding="utf-8")).get("runs", [])
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError, UnicodeError):
         _log("state file unreadable, leaving it untouched")
         return False
     return True
@@ -357,8 +360,16 @@ def _poll_worker(run: dict) -> None:
     _apply_result(run, action, result)
 
 
+def _executor_python() -> Path:
+    """The Ronghang interpreter. On this PC that is the prepared venv. On the server it is the Python that started this service."""
+    if VENV_PYTHON.exists():
+        return VENV_PYTHON
+    return Path(sys.executable)
+
+
 def _spawn(run: dict, action: str) -> None:
-    if not VENV_PYTHON.exists():
+    python = _executor_python()
+    if not python.exists():
         _note(run, "没有融航交易环境，未报单")
         run["status"] = "error"
         if action == "open":
@@ -392,7 +403,7 @@ def _spawn(run: dict, action: str) -> None:
     log_handle = log_path.open("a", encoding="utf-8")
     flags = 0x01000000 | 0x00000008 | 0x00000200
     proc = subprocess.Popen(
-        [str(VENV_PYTHON), "-u", str(EXECUTE), "--job", str(paths["job"])],
+        [str(python), "-u", str(EXECUTE), "--job", str(paths["job"])],
         cwd=str(HERE),
         creationflags=flags,
         stdout=log_handle,
@@ -586,7 +597,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
         if path == "/api/health":
-            self._send(200, {"ok": True, "service": "quant", "now": _stamp()})
+            self._send(200, {
+                "ok": True,
+                "service": "quant",
+                "host": socket.gethostname(),
+                "now": _stamp(),
+            })
             return
         if path == "/api/runs":
             account = ""

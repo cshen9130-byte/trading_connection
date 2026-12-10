@@ -20,7 +20,7 @@ NAMES = {"CU": "铜", "AL": "铝", "ZN": "锌", "PB": "铅", "NI": "镍", "SN": 
 TICKS = {"CU": 10.0, "AL": 5.0, "ZN": 5.0, "PB": 5.0, "NI": 10.0, "SN": 10.0}
 MAX_LOTS = 100
 
-OPEN_LATE = timedelta(seconds=3)
+OPEN_LATE = timedelta(minutes=10)
 CLOSE_EARLY = timedelta(seconds=10)
 CLOSE_LATE = timedelta(seconds=2)
 PREP_OPEN = timedelta(seconds=180)
@@ -143,7 +143,7 @@ def schedule_for(trade_date):
 def mode_for(now: datetime, open_at: datetime, close_at: datetime) -> str:
     if now > close_at + CLOSE_LATE:
         return "expired"
-    if now < open_at + OPEN_LATE:
+    if now <= open_at + OPEN_LATE:
         return "full"
     return "close-only"
 
@@ -302,7 +302,7 @@ def limit_price(side: str, touch: float, tick: float, ticks_away: int) -> float 
 
 
 def initial_open_allowed(now: datetime, open_at: datetime) -> bool:
-    return open_at <= now < open_at + OPEN_LATE
+    return open_at <= now <= open_at + OPEN_LATE
 
 
 def initial_close_allowed(now: datetime, close_at: datetime) -> bool:

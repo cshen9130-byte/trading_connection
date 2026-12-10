@@ -2,8 +2,8 @@
 """Send one open or one close for a signal the desk already accepted.
 
 The process logs in during the minute before the clock, then either sends
-both legs together or sends nothing. A signal whose 21:00 has already
-passed is not opened here.
+both legs together or sends nothing. The open may go out any time from
+21:00 through 21:10. After that the open is not sent.
 """
 from __future__ import annotations
 
@@ -698,7 +698,7 @@ def execute(job: dict) -> dict:
         quotes = None
         got_at = None
         deadline = open_at + rules.OPEN_LATE
-        while datetime.now() < deadline:
+        while datetime.now() <= deadline:
             if _cancelled(cancel):
                 return {"ok": True, "sent": False, "cancelled": True, "detail": "开仓前已停下"}
             got = {item: _quote_ready(feed, item) for item in instruments}
@@ -713,12 +713,12 @@ def execute(job: dict) -> dict:
             or not rules.initial_open_allowed(got_at, open_at)
             or not rules.initial_open_allowed(datetime.now(), open_at)
         ):
-            return {"ok": False, "sent": False, "finished": True, "detail": "21:00 没有两腿行情，未开仓", "orders": []}
+            return {"ok": False, "sent": False, "finished": True, "detail": "21:10 前没有两腿行情，未开仓", "orders": []}
         plans, why = _plans_from_quotes(_open_legs(signal), quotes)
         if not plans:
             return {"ok": False, "sent": False, "finished": True, "detail": why, "orders": []}
         if not rules.initial_open_allowed(datetime.now(), open_at):
-            return {"ok": False, "sent": False, "finished": True, "detail": "已过 21:00 开仓窗口，未开仓", "orders": []}
+            return {"ok": False, "sent": False, "finished": True, "detail": "已过 21:10 开仓窗口，未开仓", "orders": []}
         sent_path.write_text("sent", encoding="utf-8")
         _fire_pair(session, plans, tdapi.THOST_FTDC_OF_Open)
         detail = _manage_open(session, plans, feed)

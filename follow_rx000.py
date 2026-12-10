@@ -4,10 +4,14 @@
 Orders already in the book when this process arms are ignored. A later open,
 price or volume change is copied. A close is copied only after rx222 has a
 filled follow open on that contract and on the side the close reduces. The
-copy is three ticks more passive than the tracked price: buys are lower,
-sells are higher. An opposite open of the same size within three seconds is
-a hedge: both legs are then priced to trade immediately, and a one-leg fill
-is completed at market or the filled leg is closed.
+single open is three ticks more passive than the tracked price: buys are
+lower, sells are higher. Two opposite opens within fifteen seconds are a
+pair, even on different contracts. A pair is not rested. It is sent only
+when either leg's live price is three ticks better than that leg's rx000
+order, and then both legs go at the live price at that moment. An opposite
+open of the same size on one contract within three seconds is a hedge:
+both legs are priced to trade immediately, and a one-leg fill is completed
+at market or the filled leg is closed.
 """
 import json
 import math
@@ -44,6 +48,7 @@ OPENED_PATH = os.path.join(ROOT, "follow_opened.json")
 DB_PATH = os.path.join(CLIENT_DIR, "config.dat")
 TICKS = 3
 PAIR_WINDOW = 3
+SPREAD_WINDOW = 15
 MD_FRONT = "tcp://101.226.253.150:41213"
 
 BUY = "\u4e70"
@@ -258,6 +263,27 @@ def in_session(instrument, when=None):
     return False
 
 
+def ticks_better(side, source, market, tick):
+    """True when the live price is TICKS better than the rx000 order.
+
+    A buy is better when the market is lower. A sell is better when it is higher.
+    """
+    try:
+        source = float(source)
+        market = float(market)
+        tick = float(tick)
+    except (TypeError, ValueError):
+        return False
+    if source <= 0 or market <= 0 or tick <= 0:
+        return False
+    gap = TICKS * tick
+    if side == BUY:
+        return market <= source - gap + 1e-6
+    if side == SELL:
+        return market >= source + gap - 1e-6
+    return False
+
+
 def better_price(side, price, tick):
     steps = int(math.floor(float(price) / float(tick) + 0.5))
     steps += -TICKS if side == BUY else TICKS
@@ -390,12 +416,18 @@ class Trader(tdapi.CThostFtdcTraderSpi):
             log(self.login_error)
             self.logged_in.set()
             return
+        self.request_login()
+
+    def request_login(self):
+        self.login_error = ""
+        self.logged_in.clear()
         req = tdapi.CThostFtdcReqUserLoginField()
         req.BrokerID = self.cfg["broker_id"]
         req.UserID = self.cfg["userid"]
         req.Password = self.cfg["password"]
         ret = self.api.ReqUserLogin(req, self.next_id())
         log("rx222 login sent ret=%s" % ret)
+        return ret
 
     def OnRspUserLogin(self, field, info, request_id, is_last):
         error_id, message = rsp_message(info)
@@ -1437,6 +1469,16 @@ class Follower:
             return
         if time.time() < state.get("cooldown", 0):
             return
+        if state.get("spread"):
+            return
+        if (
+            state.get("offset") == OPEN
+            and not state.get("pair")
+            and not state.get("lone")
+            and not state.get("ref")
+            and time.time() - float(state.get("seen_at") or time.time()) < SPREAD_WINDOW
+        ):
+            return
         limit = self._limit(order, price)
         if limit is None:
             return
@@ -1545,6 +1587,129 @@ class Follower:
                 self._retarget(state)
                 self._retarget(other)
                 break
+        opens = [
+            (key, state)
+            for key, state in self.followed.items()
+            if state.get("offset") == OPEN and not state.get("pair")
+        ]
+        for index, (key, state) in enumerate(opens):
+            if state.get("pair"):
+                continue
+            for other_key, other in opens[index + 1 :]:
+                if other.get("pair") or not self._spread_partner(state, other):
+                    continue
+                state["pair"] = other_key
+                other["pair"] = key
+                state["spread"] = True
+                other["spread"] = True
+                if self.quotes is not None:
+                    self.quotes.watch(state.get("instrument"))
+                    self.quotes.watch(other.get("instrument"))
+                log(
+                    "spread %s %s / %s %s, wait until either leg is %s ticks better than rx000"
+                    % (
+                        state.get("instrument"),
+                        side_en(state.get("side")),
+                        other.get("instrument"),
+                        side_en(other.get("side")),
+                        TICKS,
+                    )
+                )
+                break
+
+    def _spread_partner(self, left, right):
+        if left.get("side") not in (BUY, SELL) or right.get("side") not in (BUY, SELL):
+            return False
+        if left.get("side") == right.get("side"):
+            return False
+        gap = seconds_apart(left.get("clock"), right.get("clock"))
+        if gap is None:
+            gap = abs(float(left.get("seen_at") or 0) - float(right.get("seen_at") or 0))
+        return gap <= SPREAD_WINDOW
+
+    def drive_spreads(self):
+        now = time.time()
+        for state in list(self.followed.values()):
+            if state.get("offset") != OPEN or state.get("pair") or state.get("lone"):
+                continue
+            if now - float(state.get("seen_at") or now) < SPREAD_WINDOW:
+                continue
+            state["lone"] = True
+            if state.get("ref") or state.get("phase") in ("sent", "working", "done", "canceling"):
+                continue
+            order = state.get("order") or {}
+            limit = self._limit(order, float(state.get("src_price") or 0))
+            need = int(state.get("want") or 0) - int(state.get("traded") or 0)
+            if limit and need > 0:
+                self._insert(state, limit, need)
+        seen = set()
+        for key, state in list(self.followed.items()):
+            other_key = state.get("pair")
+            if not state.get("spread") or not other_key or key in seen:
+                continue
+            other = self.followed.get(other_key)
+            if other is None:
+                continue
+            seen.add(key)
+            seen.add(other_key)
+            if state.get("spread_sent") or other.get("spread_sent"):
+                continue
+            if time.time() < float(state.get("cooldown") or 0) or time.time() < float(other.get("cooldown") or 0):
+                continue
+            self._pull(state)
+            self._pull(other)
+            if self._filled(state) and self._filled(other):
+                continue
+            left_px = self._live_price(state)
+            right_px = self._live_price(other)
+            if left_px <= 0 or right_px <= 0:
+                continue
+            left_tick = self.ticks.get(state.get("instrument")) or 0
+            right_tick = self.ticks.get(other.get("instrument")) or 0
+            if not (
+                ticks_better(state.get("side"), state.get("src_price"), left_px, left_tick)
+                or ticks_better(other.get("side"), other.get("src_price"), right_px, right_tick)
+            ):
+                continue
+            log(
+                "spread fire %s %s live=%s src=%s and %s %s live=%s src=%s"
+                % (
+                    state.get("instrument"),
+                    side_en(state.get("side")),
+                    left_px,
+                    state.get("src_price"),
+                    other.get("instrument"),
+                    side_en(other.get("side")),
+                    right_px,
+                    other.get("src_price"),
+                )
+            )
+            self._take_live(state, left_px)
+            self._take_live(other, right_px)
+            sent = ("sent", "working")
+            if state.get("phase") in sent and other.get("phase") in sent:
+                state["spread_sent"] = True
+                other["spread_sent"] = True
+
+    def _live_price(self, state):
+        if self.quotes is None:
+            return 0.0
+        return float(self.quotes.touch(state.get("instrument"), state.get("side")) or 0)
+
+    def _take_live(self, state, price):
+        state["aggressive"] = True
+        need = int(state.get("want") or 0) - int(state.get("traded") or 0)
+        if need <= 0 or price <= 0:
+            return
+        if state.get("ref") and state.get("phase") in ("sent", "working", "canceling"):
+            if state.get("limit") == price and state.get("phase") != "canceling":
+                return
+            state["replace"] = True
+            state["limit_next"] = price
+            if state.get("phase") != "canceling":
+                self._cancel(state, "spread")
+            return
+        self._insert(state, price, need)
 
     def _same_pair(self, left, right):
         if left.get("instrument") != right.get("instrument"):
@@ -1798,6 +1963,10 @@ def main():
     buy = better_price(BUY, 15425, 5)
     if sell != 93910 or buy != 15410:
         raise SystemExit("price check failed sell=%s buy=%s" % (sell, buy))
+    if not ticks_better(BUY, 15425, 15410, 5) or ticks_better(BUY, 15425, 15415, 5):
+        raise SystemExit("spread buy check failed")
+    if not ticks_better(SELL, 93880, 93910, 10) or ticks_better(SELL, 93880, 93900, 10):
+        raise SystemExit("spread sell check failed")
     if seconds_apart(clock_seconds("14:22:57"), clock_seconds("14:23:00")) != 3:
         raise SystemExit("pair window check failed")
     thursday = time.struct_time((2026, 12, 10, 15, 38, 0, 3, 344, 0))
@@ -1840,7 +2009,18 @@ def main():
     client = RiskClient()
     try:
         client.start(user, password)
-        if not trader.logged_in.wait(25) or trader.login_error:
+        logged_in = False
+        give_up = time.time() + 3 * 60 * 60
+        while time.time() < give_up:
+            if trader.logged_in.wait(20) and not trader.login_error:
+                logged_in = True
+                break
+            reason = trader.login_error or "timeout"
+            if "未初始化" not in reason and not reason.startswith("disconnected") and reason != "timeout":
+                raise SystemExit(reason)
+            log("rx222 login not ready (%s), retrying" % reason)
+            trader.request_login()
+        if not logged_in:
             raise SystemExit(trader.login_error or "rx222 login timed out")
         trader.confirm()
         if not trader.settlement_ok.wait(15) or trader.login_error:
@@ -1876,8 +2056,8 @@ def main():
             for name, sides in sorted(follower.opened.items())
         ) or "none"
         log(
-            "ARMED %s -> %s. Existing orders are ignored. A memory re-read cannot start a follow. Opens copy %s ticks better. A hedge inside %ss is sent at market. Closes copy only after a filled follow open. Held: %s"
-            % (ACCOUNT, cfg["userid"], TICKS, PAIR_WINDOW, held)
+            "ARMED %s -> %s. Existing orders are ignored. A memory re-read cannot start a follow. A pair waits until either leg is %s ticks better than rx000, then both legs are sent at that live price. A single open copies %s ticks better. A hedge inside %ss is sent at market. Closes copy only after a filled follow open. Held: %s"
+            % (ACCOUNT, cfg["userid"], TICKS, TICKS, PAIR_WINDOW, held)
         )
         query_out = False
         click_at = 0.0
@@ -1912,6 +2092,7 @@ def main():
                 query_out = False
             follower.sync()
             follower.link_pairs()
+            follower.drive_spreads()
             follower.rescue_pairs()
             if not query_out:
                 client.click_orders()
