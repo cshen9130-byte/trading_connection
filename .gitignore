@@ -1,4 +1,5 @@
 # Credentials stay on this machine.
+RH_risk_client_info.txt
 congfig.txt
 congfig_rx000.txt
 congfig_rx222.txt
@@ -14,6 +15,7 @@ sshkey.txt
 __pycache__/
 *.pyc
 flow/
+runtime/
 
 # Vendor CTP / Ronghang binaries and SDK drops
 *.dll
