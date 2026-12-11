@@ -5,7 +5,9 @@ Orders already in the book when this process arms are ignored. A later open,
 price or volume change is copied. A close is copied only after rx222 has a
 filled follow open on that contract and on the side the close reduces. The
 single open is three ticks more passive than the tracked price: buys are
-lower, sells are higher. Two opposite opens within fifteen seconds are a
+lower, sells are higher. A close does not use that offset. It sells the live
+bid or buys the live ask, and it is moved if that price leaves the market.
+Two opposite opens within fifteen seconds are a
 pair, even on different contracts. A pair is not rested. It is sent only
 when either leg's live price is three ticks better than that leg's rx000
 order, and then both legs go at the live price at that moment. An opposite
@@ -31,7 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, r"C:\mom_trading\ronghang_reader")
 
 import live_positions as lp
-from mirror_lots import load_mirror, scale_lots
+from mirror_lots import DEFAULT_TICKS, load_mirror, scale_lots
 from openctp_ctp import thostmduserapi as mdapi
 from openctp_ctp import thosttraderapi as tdapi
 from query_balance import decode_text, load_config, rsp_message
@@ -46,7 +48,6 @@ FLOW_DIR = os.path.join(ROOT, "flow_follow")
 LOG_PATH = os.path.join(ROOT, "follow_rx000.log")
 OPENED_PATH = os.path.join(ROOT, "follow_opened.json")
 DB_PATH = os.path.join(CLIENT_DIR, "config.dat")
-TICKS = 3
 PAIR_WINDOW = 3
 SPREAD_WINDOW = 15
 MD_FRONT = "tcp://101.226.253.150:41213"
@@ -231,7 +232,8 @@ def product_of(instrument):
     return "".join(letters)
 
 
-# Night session length by product. SHFE has no Friday night; Sunday 21:00 opens Monday.
+# Night session length by product. A normal Friday night is open.
+# Monday's night is Friday 21:00, not Sunday. Sunday does not trade.
 NIGHT_TO_0100 = {"cu", "al", "zn", "pb", "ni", "sn", "ss", "bc", "ao", "ad"}
 NIGHT_TO_0230 = {"au", "ag"}
 
@@ -240,31 +242,34 @@ def in_session(instrument, when=None):
     when = when or time.localtime()
     weekday = when.tm_wday
     minutes = when.tm_hour * 60 + when.tm_min
-    if weekday == 5:
-        return False
-    if weekday == 6 and minutes < 21 * 60:
-        return False
-    if weekday == 4 and minutes >= 15 * 60:
-        return False
     day = (
         (9 * 60 <= minutes < 10 * 60 + 15)
         or (10 * 60 + 30 <= minutes < 11 * 60 + 30)
         or (13 * 60 + 30 <= minutes < 15 * 60)
     )
-    if weekday != 6 and day:
+    if weekday <= 4 and day:
         return True
     product = product_of(instrument)
     if product in NIGHT_TO_0230:
-        return minutes >= 21 * 60 or minutes < 2 * 60 + 30
+        if weekday <= 4 and minutes >= 21 * 60:
+            return True
+        return 1 <= weekday <= 5 and minutes < 2 * 60 + 30
     if product in NIGHT_TO_0100:
-        return minutes >= 21 * 60 or minutes < 60
-    if minutes >= 21 * 60 and minutes < 23 * 60:
-        return True
-    return False
+        if weekday <= 4 and minutes >= 21 * 60:
+            return True
+        return 1 <= weekday <= 5 and minutes < 60
+    return weekday <= 4 and 21 * 60 <= minutes < 23 * 60
 
 
-def ticks_better(side, source, market, tick):
-    """True when the live price is TICKS better than the rx000 order.
+def preference_ticks() -> int:
+    try:
+        return int(load_mirror()["ticks"])
+    except (TypeError, ValueError, KeyError):
+        return DEFAULT_TICKS
+
+
+def ticks_better(side, source, market, tick, preference=DEFAULT_TICKS):
+    """True when the live price is `preference` ticks better than the rx000 order.
 
     A buy is better when the market is lower. A sell is better when it is higher.
     """
@@ -272,11 +277,12 @@ def ticks_better(side, source, market, tick):
         source = float(source)
         market = float(market)
         tick = float(tick)
+        preference = int(preference)
     except (TypeError, ValueError):
         return False
-    if source <= 0 or market <= 0 or tick <= 0:
+    if source <= 0 or market <= 0 or tick <= 0 or preference < 0:
         return False
-    gap = TICKS * tick
+    gap = preference * tick
     if side == BUY:
         return market <= source - gap + 1e-6
     if side == SELL:
@@ -284,15 +290,59 @@ def ticks_better(side, source, market, tick):
     return False
 
 
-def better_price(side, price, tick):
+def better_price(side, price, tick, preference=DEFAULT_TICKS):
     steps = int(math.floor(float(price) / float(tick) + 0.5))
-    steps += -TICKS if side == BUY else TICKS
+    steps += -int(preference) if side == BUY else int(preference)
     if steps <= 0:
         return None
     value = steps * float(tick)
     if float(tick) >= 1:
         return float(int(round(value)))
     return round(value, 6)
+
+
+def market_close_price(side, bid, ask, tick):
+    """A close buys the ask or sells the bid. No passive offset."""
+    try:
+        bid = float(bid or 0)
+        ask = float(ask or 0)
+        tick = float(tick or 0)
+    except (TypeError, ValueError):
+        return None
+    if tick <= 0:
+        return None
+    if side == BUY:
+        raw = ask
+    elif side == SELL:
+        raw = bid
+    else:
+        return None
+    if raw <= 0:
+        return None
+    steps = int(math.floor(raw / tick + 0.5))
+    if steps <= 0:
+        return None
+    value = steps * tick
+    if tick >= 1:
+        return float(int(round(value)))
+    return round(value, 6)
+
+
+def close_still_crossing(side, limit, bid, ask):
+    """True while a resting close can still trade against the current book."""
+    try:
+        limit = float(limit)
+        bid = float(bid or 0)
+        ask = float(ask or 0)
+    except (TypeError, ValueError):
+        return False
+    if limit <= 0:
+        return False
+    if side == SELL:
+        return bid > 0 and limit <= bid + 1e-6
+    if side == BUY:
+        return ask > 0 and limit >= ask - 1e-6
+    return False
 
 
 def side_en(side):
@@ -556,6 +606,51 @@ class Trader(tdapi.CThostFtdcTraderSpi):
         log(
             "rx222 insert %s %s %s vol=%s px=%s ref=%s ret=%s"
             % (instrument, side_en(side), offset, volume, price, ref, ret)
+        )
+        if ret != 0:
+            self._mark(ref, status="rejected", message="ret=%s" % ret)
+        return ref, ret
+
+    def send_market(self, instrument, exchange, side, offset, hedge, volume, style="any"):
+        """IOC market order. SHFE and INE use five-level; other exchanges use any-price."""
+        ref = self.next_ref()
+        with self.lock:
+            self.orders[ref] = {
+                "instrument": instrument,
+                "price": 0.0,
+                "volume": int(volume),
+                "status": "sending",
+                "traded": 0,
+                "message": "",
+            }
+        if style == "five" or exchange in ("SHFE", "INE"):
+            price_type = tdapi.THOST_FTDC_OPT_FiveLevelPrice
+        else:
+            price_type = tdapi.THOST_FTDC_OPT_AnyPrice
+        req = tdapi.CThostFtdcInputOrderField()
+        req.BrokerID = self.cfg["broker_id"]
+        req.InvestorID = self.cfg["userid"]
+        req.UserID = self.cfg["userid"]
+        req.InstrumentID = instrument
+        req.ExchangeID = exchange
+        req.OrderRef = ref
+        req.OrderPriceType = price_type
+        req.Direction = tdapi.THOST_FTDC_D_Buy if side == "buy" else tdapi.THOST_FTDC_D_Sell
+        req.CombOffsetFlag = offset
+        req.CombHedgeFlag = hedge
+        req.LimitPrice = 0.0
+        req.VolumeTotalOriginal = int(volume)
+        req.TimeCondition = tdapi.THOST_FTDC_TC_IOC
+        req.VolumeCondition = tdapi.THOST_FTDC_VC_AV
+        req.MinVolume = 1
+        req.ContingentCondition = tdapi.THOST_FTDC_CC_Immediately
+        req.ForceCloseReason = tdapi.THOST_FTDC_FCC_NotForceClose
+        req.IsAutoSuspend = 0
+        req.UserForceClose = 0
+        ret = self.api.ReqOrderInsert(req, self.next_id())
+        log(
+            "rx222 market %s %s %s vol=%s ref=%s ret=%s style=%s"
+            % (instrument, side, offset, volume, ref, ret, price_type)
         )
         if ret != 0:
             self._mark(ref, status="rejected", message="ret=%s" % ret)
@@ -828,7 +923,7 @@ class RiskClient:
             raise SystemExit("login button was not found")
         click_button(login_button)
         log("risk login clicked for %s" % user)
-        deadline = time.time() + 90
+        deadline = time.time() + 40
         ready = False
         while time.time() < deadline:
             titles = [container_title(hwnd) or window_text(hwnd) for hwnd in client_windows(self.pid)]
@@ -932,6 +1027,31 @@ class RiskClient:
             user32.PostMessageW(self.account_report, WM_LBUTTONUP, 0, packed)
             time.sleep(0.4)
         log("selected %s" % ACCOUNT)
+
+    def account_text(self):
+        if not self.query_edit:
+            return ""
+        return window_text(self.query_edit)
+
+    def set_account(self, account, query=False):
+        if not self.query_edit:
+            return False
+        current = window_text(self.query_edit)
+        changed = current != account
+        if changed:
+            set_text(self.query_edit, account)
+            cid = user32.GetDlgCtrlID(self.query_edit)
+            user32.SendMessageW(
+                user32.GetParent(self.query_edit),
+                WM_COMMAND,
+                (EN_CHANGE << 16) | cid,
+                self.query_edit,
+            )
+        if query and self.query_button:
+            click_button(self.query_button)
+        if changed or query:
+            log("account edit %s query=%s" % (account, int(bool(query and self.query_button))))
+        return changed or bool(query and self.query_button)
 
     def click_orders(self):
         if self.order_refresh:
@@ -1106,6 +1226,13 @@ class Quotes(mdapi.CThostFtdcMdSpi):
         if side == SELL:
             return quote["bid"] or quote["last"]
         return 0.0
+
+    def sides(self, instrument):
+        with self.lock:
+            quote = self.book.get(instrument)
+        if not quote or time.time() - float(quote.get("at") or 0) > 3:
+            return 0.0, 0.0
+        return float(quote.get("bid") or 0), float(quote.get("ask") or 0)
 
 
 class Follower:
@@ -1456,7 +1583,9 @@ class Follower:
             state["aggressive"] = True
         if state.get("aggressive"):
             order["_aggressive"] = True
-        if state.get("offset") == OPEN and self.quotes is not None:
+        if self.quotes is not None and (
+            state.get("offset") == OPEN or is_close(state.get("offset"))
+        ):
             self.quotes.watch(state.get("instrument"))
         self._pull(state)
         need = want - int(state["traded"])
@@ -1483,6 +1612,14 @@ class Follower:
         if limit is None:
             return
         if (
+            is_close(order.get("offset"))
+            and state.get("ref")
+            and state.get("phase") in ("sent", "working")
+            and state.get("placed") == need
+            and self._close_still_working(order.get("side"), order.get("instrument"), state.get("limit"))
+        ):
+            return
+        if (
             state.get("phase") == "rejected"
             and state.get("reject_price") == limit
             and state.get("reject_need") == need
@@ -1502,8 +1639,33 @@ class Follower:
             return
         self._insert(state, limit, need)
 
+    def _market_close(self, side, instrument):
+        if self.quotes is not None:
+            self.quotes.watch(instrument)
+        tick = self.ticks.get(instrument) or 0
+        bid, ask = self.quotes.sides(instrument) if self.quotes is not None else (0.0, 0.0)
+        return market_close_price(side, bid, ask, tick)
+
+    def _close_still_working(self, side, instrument, limit):
+        if self.quotes is None:
+            return True
+        bid, ask = self.quotes.sides(instrument)
+        if bid <= 0 and ask <= 0:
+            return True
+        return close_still_crossing(side, limit, bid, ask)
+
     def _limit(self, order, price):
         instrument = order.get("instrument")
+        if is_close(order.get("offset")):
+            limit = self._market_close(order.get("side"), instrument)
+            mark = "close-quote:%s" % instrument
+            if limit is None:
+                if mark not in self.skip_logged:
+                    log("wait close %s, no live bid or ask yet" % instrument)
+                    self.skip_logged.add(mark)
+            else:
+                self.skip_logged.discard(mark)
+            return limit
         tick = self.ticks.get(instrument) or 0
         if tick <= 0:
             if instrument not in self.skip_logged:
@@ -1513,9 +1675,9 @@ class Follower:
         if order.get("_aggressive"):
             limit = self._cross(order.get("side"), instrument, price, tick)
         else:
-            limit = better_price(order.get("side"), price, tick)
+            limit = better_price(order.get("side"), price, tick, preference_ticks())
         if limit is None:
-            log("skip %s, price %s cannot move %s ticks" % (instrument, price, TICKS))
+            log("skip %s, price %s cannot move %s ticks" % (instrument, price, preference_ticks()))
             return None
         return limit
 
@@ -1612,7 +1774,7 @@ class Follower:
                         side_en(state.get("side")),
                         other.get("instrument"),
                         side_en(other.get("side")),
-                        TICKS,
+                        preference_ticks(),
                     )
                 )
                 break
@@ -1666,9 +1828,10 @@ class Follower:
                 continue
             left_tick = self.ticks.get(state.get("instrument")) or 0
             right_tick = self.ticks.get(other.get("instrument")) or 0
+            preference = preference_ticks()
             if not (
-                ticks_better(state.get("side"), state.get("src_price"), left_px, left_tick)
-                or ticks_better(other.get("side"), other.get("src_price"), right_px, right_tick)
+                ticks_better(state.get("side"), state.get("src_price"), left_px, left_tick, preference)
+                or ticks_better(other.get("side"), other.get("src_price"), right_px, right_tick, preference)
             ):
                 continue
             log(
@@ -1958,11 +2121,36 @@ class Follower:
         )
 
 
+def pb_close_busy():
+    path = os.path.join(ROOT, "close_pb_night.busy")
+    if not os.path.exists(path):
+        return False
+    try:
+        pid = int(open(path, encoding="utf-8").read().strip() or "0")
+    except (OSError, ValueError):
+        return False
+    if pid <= 0 or pid == os.getpid():
+        return False
+    handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return False
+    ctypes.windll.kernel32.CloseHandle(handle)
+    return True
+
+
 def main():
     sell = better_price(SELL, 93880, 10)
     buy = better_price(BUY, 15425, 5)
     if sell != 93910 or buy != 15410:
         raise SystemExit("price check failed sell=%s buy=%s" % (sell, buy))
+    if market_close_price(SELL, 15545, 15550, 5) != 15545:
+        raise SystemExit("close sell must hit the bid")
+    if market_close_price(BUY, 15545, 15550, 5) != 15550:
+        raise SystemExit("close buy must lift the ask")
+    if market_close_price(SELL, 0, 15550, 5) is not None or market_close_price(BUY, 15545, 0, 5) is not None:
+        raise SystemExit("close must not invent a price without the opposite quote")
+    if not close_still_crossing(SELL, 15545, 15545, 15550) or close_still_crossing(SELL, 15575, 15545, 15550):
+        raise SystemExit("close chase check failed")
     if not ticks_better(BUY, 15425, 15410, 5) or ticks_better(BUY, 15425, 15415, 5):
         raise SystemExit("spread buy check failed")
     if not ticks_better(SELL, 93880, 93910, 10) or ticks_better(SELL, 93880, 93900, 10):
@@ -1980,6 +2168,15 @@ def main():
         raise SystemExit("session check failed: rb after 23:00")
     if not in_session("cu2701", time.struct_time((2026, 12, 10, 23, 30, 0, 3, 344, 0))):
         raise SystemExit("session check failed: cu night")
+    friday_night = time.struct_time((2026, 12, 11, 21, 30, 0, 4, 345, 0))
+    if not in_session("pb2701", friday_night) or not in_session("rb2701", friday_night):
+        raise SystemExit("session check failed: friday night")
+    if not in_session("pb2701", time.struct_time((2026, 12, 12, 0, 30, 0, 5, 346, 0))):
+        raise SystemExit("session check failed: friday night after midnight")
+    if in_session("rb2701", time.struct_time((2026, 12, 12, 0, 30, 0, 5, 346, 0))):
+        raise SystemExit("session check failed: rb saturday morning")
+    if in_session("pb2701", time.struct_time((2026, 12, 13, 21, 30, 0, 6, 347, 0))):
+        raise SystemExit("session check failed: sunday night")
     old = {"instrument": "rb2701", "side": BUY, "offset": OPEN, "price": 3051, "original": 1, "when": "14:22:56"}
     ghost = {"instrument": "rb2701", "side": BUY, "offset": OPEN, "price": 3051, "original": 1, "when": "14:22:57"}
     later = {"instrument": "rb2701", "side": BUY, "offset": OPEN, "price": 3051, "original": 1, "when": "21:05:00"}
@@ -1998,6 +2195,9 @@ def main():
     log("risk user=%s" % user)
     ticks, exchanges = load_contracts()
     log("contracts ticks=%s exchanges=%s" % (len(ticks), len(exchanges)))
+    if pb_close_busy():
+        log("rx222 session belongs to the pb2701 close, follower stays logged out")
+        return 0
     os.makedirs(FLOW_DIR, exist_ok=True)
     api = tdapi.CThostFtdcTraderApi.CreateFtdcTraderApi(FLOW_DIR + os.sep)
     trader = Trader(api, cfg)
@@ -2008,7 +2208,16 @@ def main():
     api.Init()
     client = RiskClient()
     try:
-        client.start(user, password)
+        ui_deadline = time.time() + 3 * 60 * 60
+        while True:
+            try:
+                client.start(user, password)
+                break
+            except SystemExit as exc:
+                if time.time() >= ui_deadline:
+                    raise
+                log("risk client not ready (%s), retrying" % exc)
+                time.sleep(30)
         logged_in = False
         give_up = time.time() + 3 * 60 * 60
         while time.time() < give_up:
@@ -2055,10 +2264,19 @@ def main():
             "%s %s" % (name, "+".join(side_en(side) for side in sorted(sides)))
             for name, sides in sorted(follower.opened.items())
         ) or "none"
+        preference = preference_ticks()
         log(
-            "ARMED %s -> %s. Existing orders are ignored. A memory re-read cannot start a follow. A pair waits until either leg is %s ticks better than rx000, then both legs are sent at that live price. A single open copies %s ticks better. A hedge inside %ss is sent at market. Closes copy only after a filled follow open. Held: %s"
-            % (ACCOUNT, cfg["userid"], TICKS, TICKS, PAIR_WINDOW, held)
+            "ARMED %s -> %s. Existing orders are ignored. A memory re-read cannot start a follow. A pair waits until either leg is %s ticks better than rx000, then both legs are sent at that live price. A single open copies %s ticks better. A hedge inside %ss is sent at market. A close hits the live bid or ask and does not use the %s-tick offset. Closes copy only after a filled follow open. Held: %s"
+            % (ACCOUNT, cfg["userid"], preference, preference, PAIR_WINDOW, preference, held)
         )
+        rx388 = None
+        try:
+            import follow_rx388
+            rx388 = follow_rx388.Strategy(exchanges)
+            log("rx388 follow loaded. rx222 copies new rx388 orders from 21:00 with market orders. rx000 rules unchanged")
+        except Exception:
+            log("rx388 follow not loaded")
+            log(traceback.format_exc())
         query_out = False
         click_at = 0.0
         next_beat = time.time() + 30
@@ -2094,11 +2312,22 @@ def main():
             follower.link_pairs()
             follower.drive_spreads()
             follower.rescue_pairs()
-            if not query_out:
+            hold = False
+            if rx388 is not None and not follower.need_order_baseline and time.time() >= follower.arm_until:
+                try:
+                    hold = rx388.tick(client, trader, query_out, time.time())
+                except Exception:
+                    log(traceback.format_exc())
+                    hold = False
+                    try:
+                        client.set_account(ACCOUNT, query=False)
+                    except Exception:
+                        log(traceback.format_exc())
+            if not query_out and not hold:
                 client.click_orders()
                 query_out = True
                 click_at = time.perf_counter()
-            elif click_at and time.perf_counter() - click_at > 8:
+            elif not hold and click_at and time.perf_counter() - click_at > 8:
                 log("order query still waiting, clicking again")
                 query_out = False
             if time.time() >= next_beat:

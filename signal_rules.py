@@ -3,9 +3,9 @@
 
 The sentence is one long leg and one short leg on SHFE base metals.
 The written date is the day session. That session starts at 21:00 the
-evening before, so a Friday date opens Thursday night and closes Friday
-14:55, five minutes before the 15:00 bell. A Saturday date opens Friday
-night. Nothing here talks to the exchange.
+previous weekday night, so a Friday date opens Thursday night and a
+Monday date opens Friday night. Saturday and Sunday have no day session.
+Nothing here talks to the exchange.
 """
 from __future__ import annotations
 
@@ -111,24 +111,27 @@ def _contract(token: str) -> dict:
 
 
 def day_session(day) -> bool:
-    """Saturday trades. Sunday and a listed holiday do not."""
-    return day.weekday() != 6 and day not in _CLOSED
+    """Monday to Friday, excluding a listed holiday. Saturday and Sunday do not trade."""
+    return day.weekday() < 5 and day not in _CLOSED
 
 
 def night_of(trade_date):
     """The calendar date of the 21:00 that opens this day session.
 
-    A normal Monday starts Sunday night only when Saturday itself traded.
-    The evening before the first session back from a holiday does not.
+    Monday opens Friday night. Weekends are skipped. If the previous
+    weekday is a holiday, that session has no night.
     """
     if not day_session(trade_date):
         return None
     evening = trade_date - timedelta(days=1)
-    if evening in _CLOSED:
-        return None
-    if evening.weekday() == 6 and not day_session(evening - timedelta(days=1)):
-        return None
-    return evening
+    while True:
+        if evening.weekday() < 5:
+            if evening in _CLOSED:
+                return None
+            return evening
+        evening -= timedelta(days=1)
+        if (trade_date - evening).days > 14:
+            return None
 
 
 def schedule_for(trade_date):
@@ -157,8 +160,8 @@ def parse_signals(text: str) -> list[dict]:
         except ValueError:
             errors.append("日期无效")
             continue
-        if trade_date.weekday() == 6:
-            errors.append("%s 不是交易日，周日没有日盘" % match.group("date"))
+        if trade_date.weekday() >= 5:
+            errors.append("%s 不是交易日，周六周日没有日盘" % match.group("date"))
             continue
         if trade_date < _CALENDAR_FROM or trade_date > _CALENDAR_TO:
             errors.append("%s 不在已录入的休市安排里，不会猜交易日" % match.group("date"))
@@ -262,6 +265,21 @@ def align_tick(price: float, tick: float) -> float:
     if float(tick) >= 1:
         return float(int(round(value)))
     return round(value, 6)
+
+
+def market_price(side: str, bid: float, ask: float, tick: float) -> float | None:
+    """Close at the price that trades now. A buy lifts the ask. A sell hits the bid."""
+    if tick <= 0:
+        return None
+    if side == "buy":
+        raw = float(ask) if ask and float(ask) > 0 else 0.0
+    elif side == "sell":
+        raw = float(bid) if bid and float(bid) > 0 else 0.0
+    else:
+        return None
+    if raw <= 0:
+        return None
+    return align_tick(raw, tick)
 
 
 def touch_price(side: str, bid: float, ask: float, last: float) -> float:

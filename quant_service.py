@@ -496,8 +496,14 @@ def _mirror_file() -> dict:
         multiple = 1
     if multiple > mirror_lots.MAX_MULTIPLE:
         multiple = mirror_lots.MAX_MULTIPLE
+    ticks = mirror_lots.clamp_ticks(data.get("ticks") if "ticks" in data else mirror_lots.DEFAULT_TICKS)
     log = data.get("log") if isinstance(data.get("log"), list) else []
-    return {"multiple": multiple, "paused": bool(data.get("paused")), "log": [str(line) for line in log][-40:]}
+    return {
+        "multiple": multiple,
+        "paused": bool(data.get("paused")),
+        "ticks": ticks,
+        "log": [str(line) for line in log][-40:],
+    }
 
 
 def _write_mirror(state: dict) -> None:
@@ -505,6 +511,7 @@ def _write_mirror(state: dict) -> None:
     payload = {
         "multiple": int(state["multiple"]),
         "paused": bool(state["paused"]),
+        "ticks": mirror_lots.clamp_ticks(state.get("ticks", mirror_lots.DEFAULT_TICKS)),
         "log": list(state.get("log") or [])[-40:],
     }
     tmp = mirror_lots.PATH.with_suffix(".tmp")
@@ -523,15 +530,16 @@ def _mirror_public() -> dict:
     state = _mirror_file()
     pid = _follower_pid()
     multiple = state["multiple"]
+    ticks = state["ticks"]
     if pid and state["paused"]:
         status = "paused"
-        message = "已暂停，不再复制 rx000 的新单。已经报出的单不会自动撤。"
+        message = "已暂停，不再复制 rx000 的新单。已经报出的单不会自动撤。跳数 %s。" % ticks
     elif pid:
         status = "running"
-        message = "正在复制 rx000。rx000 下 1 手，本账户下 %s 手。" % multiple
+        message = "正在跟 rx000。倍数 %s，跳数 %s。单腿被动 %s 跳，价差有利 %s 跳才一起下。" % (multiple, ticks, ticks, ticks)
     else:
         status = "standby"
-        message = "跟单进程没在跑。倍数 %s 会在进程运行时生效：rx000 1 手，本账户 %s 手。" % (multiple, multiple)
+        message = "跟单进程没在跑。倍数 %s、跳数 %s 会在进程运行时生效。" % (multiple, ticks)
     return {
         "id": MIRROR_ID,
         "account": "rx222",
@@ -547,6 +555,7 @@ def _mirror_public() -> dict:
         "log": list(state.get("log") or [])[-12:],
         "working": bool(pid),
         "multiple": multiple,
+        "ticks": ticks,
     }
 
 
@@ -683,6 +692,17 @@ class Handler(BaseHTTPRequestHandler):
                 return 400, {"ok": False, "error": "倍数要在 1 到 %s 之间" % mirror_lots.MAX_MULTIPLE}
             state["multiple"] = multiple
             _mirror_note(state, "跟单倍数改为 %s。rx000 下 1 手，本账户下 %s 手" % (multiple, multiple))
+            _write_mirror(state)
+            return 200, {"ok": True, "run": _mirror_public()}
+        if action == "ticks":
+            try:
+                ticks = int(body.get("ticks"))
+            except (TypeError, ValueError):
+                return 400, {"ok": False, "error": "跳数要是整数"}
+            if ticks < 0 or ticks > mirror_lots.MAX_TICKS:
+                return 400, {"ok": False, "error": "跳数要在 0 到 %s 之间" % mirror_lots.MAX_TICKS}
+            state["ticks"] = ticks
+            _mirror_note(state, "跳数偏好改为 %s。单腿被动 %s 跳，价差有利 %s 跳才一起下" % (ticks, ticks, ticks))
             _write_mirror(state)
             return 200, {"ok": True, "run": _mirror_public()}
         if action == "pause":

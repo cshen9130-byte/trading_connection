@@ -41,9 +41,15 @@ def test_session_starts_the_night_before():
     tuesday = rules.parse_signals(DEC8)[0]
     assert tuesday["open_at"] == "2026-12-07 21:00:00"
     assert tuesday["close_at"] == "2026-12-08 14:55:00"
-    saturday = rules.parse_signals("交易日期： 2026-12-12 多头： 1.0 手 CU2701 空头： 1.0 手 PB2701")[0]
-    assert saturday["open_at"] == "2026-12-11 21:00:00"
-    assert saturday["close_at"] == "2026-12-12 14:55:00"
+    monday = rules.parse_signals("交易日期： 2026-12-14 多头： 1.0 手 CU2701 空头： 1.0 手 PB2701")[0]
+    assert monday["open_at"] == "2026-12-11 21:00:00"
+    assert monday["close_at"] == "2026-12-14 14:55:00"
+    try:
+        rules.parse_signals("交易日期： 2026-12-12 多头： 1.0 手 CU2701 空头： 1.0 手 PB2701")
+    except ValueError as exc:
+        assert "不是交易日" in str(exc)
+    else:
+        raise AssertionError("saturday has no day session")
 
 
 def test_holiday_night_is_not_sent():
@@ -83,6 +89,10 @@ def test_price_cap():
     assert rules.limit_price("buy", 307620, 10, 3) is None
     assert rules.touch_price("buy", 100, 15425, 15420) == 15420
     assert rules.touch_price("sell", 23870, 23900, 23880) == 23880
+    assert rules.market_price("sell", 15545, 15550, 5) == 15545
+    assert rules.market_price("buy", 15545, 15550, 5) == 15550
+    assert rules.market_price("sell", 0, 15550, 5) is None
+    assert rules.market_price("buy", 15545, 0, 5) is None
 
 
 def test_history_is_not_replayed():
@@ -128,16 +138,20 @@ def test_launch_skips_a_repeat_and_a_miss():
     assert rules.initial_close_allowed(datetime(2026, 12, 8, 14, 55, 1), rules.parse_when(signal["close_at"])) is False
 
 
-def test_sunday_is_rejected_and_saturday_trades():
-    saturday = rules.parse_signals("交易日期： 2026-12-05 多头： 1.0 手 SN2701 空头： 1.0 手 ZN2701")[0]
-    assert saturday["open_at"] == "2026-12-04 21:00:00"
-    assert saturday["close_at"] == "2026-12-05 14:55:00"
-    try:
-        rules.parse_signals("交易日期： 2026-12-06 多头： 1.0 手 SN2701 空头： 1.0 手 ZN2701")
-    except ValueError as exc:
-        assert "不是交易日" in str(exc)
-    else:
-        raise AssertionError("sunday signal should fail")
+def test_weekend_is_rejected_and_monday_opens_friday_night():
+    monday = rules.parse_signals("交易日期： 2026-12-07 多头： 1.0 手 SN2701 空头： 1.0 手 ZN2701")[0]
+    assert monday["open_at"] == "2026-12-04 21:00:00"
+    assert monday["close_at"] == "2026-12-07 14:55:00"
+    for sentence in (
+        "交易日期： 2026-12-05 多头： 1.0 手 SN2701 空头： 1.0 手 ZN2701",
+        "交易日期： 2026-12-06 多头： 1.0 手 SN2701 空头： 1.0 手 ZN2701",
+    ):
+        try:
+            rules.parse_signals(sentence)
+        except ValueError as exc:
+            assert "不是交易日" in str(exc)
+        else:
+            raise AssertionError(sentence)
 
 
 if __name__ == "__main__":
@@ -150,5 +164,5 @@ if __name__ == "__main__":
     test_history_is_not_replayed()
     test_late_open_becomes_close_only()
     test_launch_skips_a_repeat_and_a_miss()
-    test_sunday_is_rejected_and_saturday_trades()
+    test_weekend_is_rejected_and_monday_opens_friday_night()
     print("signal rules ok")

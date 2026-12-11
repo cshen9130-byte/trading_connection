@@ -470,10 +470,9 @@ def _flatten(session: Session, plan: dict, feed: Feed) -> str:
     quote = _quote_ready(feed, plan["instrument"])
     if quote is None:
         return "%s 有成交但没有行情，单腿还在" % plan["instrument"]
-    touch = rules.touch_price(side, quote["bid"], quote["ask"], quote["last"])
-    price = rules.limit_price(side, touch, plan["tick"], 1)
+    price = rules.market_price(side, quote["bid"], quote["ask"], plan["tick"])
     if price is None:
-        return "%s 平不掉，价格越过 3 跳" % plan["instrument"]
+        return "%s 平不掉，没有对手价" % plan["instrument"]
     ref = session.send(plan["instrument"], side, tdapi.THOST_FTDC_OF_CloseToday, price, qty)
     session.wait_refs([ref], 3)
     got = session.traded(ref)
@@ -482,7 +481,7 @@ def _flatten(session: Session, plan: dict, feed: Feed) -> str:
         session.wait_refs([ref], 2)
         got = session.traded(ref)
         left = qty - got
-        price2 = rules.limit_price(side, touch, plan["tick"], 2) if left else None
+        price2 = rules.limit_price(side, price, plan["tick"], 2) if left else None
         if left and price2 is not None:
             ref2 = session.send(plan["instrument"], side, tdapi.THOST_FTDC_OF_CloseToday, price2, left)
             session.wait_refs([ref2], 3)
@@ -549,16 +548,22 @@ def _manage_close(session: Session, plans: list[dict]) -> str:
     return text
 
 
-def _plans_from_quotes(legs: list[dict], quotes: dict) -> tuple[list[dict], str]:
+def _plans_from_quotes(legs: list[dict], quotes: dict, immediate: bool = False) -> tuple[list[dict], str]:
     plans = []
     for leg in legs:
         quote = quotes.get(leg["instrument"])
         if quote is None:
             return [], "没有 %s 的行情，未报单" % leg["instrument"]
-        touch = rules.touch_price(leg["side"], quote["bid"], quote["ask"], quote["last"])
-        price = rules.limit_price(leg["side"], touch, leg["tick"], 1)
-        if price is None or not rules.limit_allowed(price, touch, leg["tick"]):
-            return [], "%s 的价格越过 3 跳，未报单" % leg["instrument"]
+        if immediate:
+            price = rules.market_price(leg["side"], quote["bid"], quote["ask"], leg["tick"])
+            if price is None:
+                return [], "%s 没有对手价，未平仓" % leg["instrument"]
+            touch = price
+        else:
+            touch = rules.touch_price(leg["side"], quote["bid"], quote["ask"], quote["last"])
+            price = rules.limit_price(leg["side"], touch, leg["tick"], 1)
+            if price is None or not rules.limit_allowed(price, touch, leg["tick"]):
+                return [], "%s 的价格越过 3 跳，未报单" % leg["instrument"]
         plans.append(
             {
                 "instrument": leg["instrument"],
@@ -745,7 +750,7 @@ def execute(job: dict) -> dict:
     now = datetime.now()
     if quotes is None or not rules.initial_close_allowed(now, close_at):
         return {"ok": False, "sent": False, "finished": True, "detail": "14:55 前没有行情，未平仓", "orders": []}
-    plans, why = _plans_from_quotes(legs, quotes)
+    plans, why = _plans_from_quotes(legs, quotes, immediate=True)
     if not plans:
         return {"ok": False, "sent": False, "finished": True, "detail": why, "orders": []}
     if not rules.initial_close_allowed(datetime.now(), close_at):
