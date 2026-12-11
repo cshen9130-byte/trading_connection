@@ -35,6 +35,8 @@ CONFIGS = {
     "rx000": HERE / "congfig_rx000.txt",
     "rx222": HERE / "congfig_rx222.txt",
 }
+# rx000 trades twice the written signal. Later signals use the same multiple.
+SIGNAL_SCALE = {"rx000": 2}
 
 _lock = threading.Lock()
 _runs: list[dict] = []
@@ -752,19 +754,34 @@ class Handler(BaseHTTPRequestHandler):
             _discard_files(run["id"])
             run["worker"] = None
         chosen = parsed["chosen"]
+        scale = int(SIGNAL_SCALE.get(run.get("account")) or 1)
+        if scale != 1:
+            try:
+                chosen = rules.scale_lots(chosen, scale)
+            except ValueError as exc:
+                return 400, {"ok": False, "error": str(exc)}
         run["text"] = text
         run["signal"] = chosen
         run["status"] = "running"
         run["attempts"] = 0
         run["close_attempts"] = 0
+        size = ""
+        if scale != 1:
+            size = "按 %s 倍，多 %s 手 %s，空 %s 手 %s。" % (
+                scale,
+                chosen["long"]["lots"],
+                chosen["long"]["display"],
+                chosen["short"]["lots"],
+                chosen["short"]["display"],
+            )
         if chosen["mode"] == "full":
             run["open_state"] = "pending"
             run["close_state"] = "pending"
-            _note(run, "信号已收下，%s 开仓，%s 平仓" % (chosen["open_at"], chosen["close_at"]))
+            _note(run, "信号已收下，%s%s 开仓，%s 平仓" % (size, chosen["open_at"], chosen["close_at"]))
         else:
             run["open_state"] = "skipped"
             run["close_state"] = "pending"
-            _note(run, "夜盘已过，不补开仓。若仓还在，%s 平今" % chosen["close_at"])
+            _note(run, "夜盘已过，不补开仓。%s若仓还在，%s 平今" % (size, chosen["close_at"]))
         _save()
         return 200, {"ok": True, "run": _public(run), "others": parsed["others"]}
 

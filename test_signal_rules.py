@@ -165,4 +165,11 @@ if __name__ == "__main__":
     test_late_open_becomes_close_only()
     test_launch_skips_a_repeat_and_a_miss()
     test_weekend_is_rejected_and_monday_opens_friday_night()
+    raw = rules.parse_signals("交易日期： 2026-12-14 多头： 9.0 手 NI2701 空头： 2.0 手 CU2701")[0]
+    scaled = rules.scale_lots(raw, 2)
+    assert raw["long"]["lots"] == 9 and raw["short"]["lots"] == 2
+    assert scaled["long"]["lots"] == 18 and scaled["long"]["instrument"] == "ni2701"
+    assert scaled["short"]["lots"] == 4 and scaled["short"]["instrument"] == "cu2701"
+    assert scaled["open_at"] == "2026-12-11 21:00:00"
+    assert scaled["close_at"] == "2026-12-14 14:55:00"
     print("signal rules ok")

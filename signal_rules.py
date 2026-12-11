@@ -241,6 +241,22 @@ def interpret(text: str, now: datetime | None = None) -> dict:
     return {"ok": True, "error": "", "chosen": chosen, "others": others}
 
 
+def scale_lots(signal: dict, scale: int) -> dict:
+    """Copy a signal with both legs multiplied. The written signal is unchanged."""
+    factor = int(scale)
+    if factor < 1:
+        raise ValueError("倍数至少是 1")
+    scaled = dict(signal)
+    for key in ("long", "short"):
+        leg = dict(signal[key])
+        lots = int(leg["lots"]) * factor
+        if lots > MAX_LOTS:
+            raise ValueError("%s 放大到 %s 手，超过 %s" % (leg["display"], lots, MAX_LOTS))
+        leg["lots"] = lots
+        scaled[key] = leg
+    return scaled
+
+
 def leg_orders(signal: dict) -> list[dict]:
     """The two open orders a signal is allowed to become. A repeat is the same two."""
     return [
