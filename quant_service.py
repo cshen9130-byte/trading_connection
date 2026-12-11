@@ -35,8 +35,8 @@ CONFIGS = {
     "rx000": HERE / "congfig_rx000.txt",
     "rx222": HERE / "congfig_rx222.txt",
 }
-# rx000 trades twice the written signal. Later signals use the same multiple.
-SIGNAL_SCALE = {"rx000": 2}
+# rx000 trades four times the written signal. Later signals use the same multiple.
+SIGNAL_SCALE = {"rx000": 4}
 
 _lock = threading.Lock()
 _runs: list[dict] = []
