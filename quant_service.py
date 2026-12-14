@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Order service for the desk. This process runs on the trading server.
 
-It listens on 127.0.0.1 only. The desk reaches it through an SSH tunnel
-and does not run a second copy on the office PC. A run with a signal is
+It listens on 127.0.0.1 only. Desks call the website API, and that host
+forwards here. A desk does not run a second copy. A run with a signal is
 watched here. About a minute before 21:00 or 14:55 this process starts
 signal_execute.py. It does not send an order itself.
 """
@@ -914,7 +914,41 @@ def _healthy() -> bool:
     return body.get("service") == "quant"
 
 
+def _ensure_bridge() -> None:
+    """Start the desk API carrier if it is not already running. Never touches an order."""
+    script = HERE / "quant_bridge.py"
+    if not script.is_file():
+        return
+    try:
+        listed = subprocess.check_output(
+            [
+                "powershell", "-NoProfile", "-Command",
+                "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
+                "Where-Object { $_.CommandLine -like '*quant_bridge.py*' } | "
+                "Select-Object -ExpandProperty ProcessId",
+            ],
+            text=True,
+            timeout=20,
+        )
+    except (OSError, subprocess.SubprocessError):
+        listed = ""
+    if listed.strip():
+        return
+    subprocess.Popen(
+        [sys.executable, "-u", str(script)],
+        cwd=str(HERE),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=0x08000008,
+    )
+
+
 def main() -> None:
+    try:
+        _ensure_bridge()
+    except Exception:
+        _log("desk bridge was not started")
     RUNTIME.mkdir(parents=True, exist_ok=True)
     if _healthy():
         _log("quant service already running")

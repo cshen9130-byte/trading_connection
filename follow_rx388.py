@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""rx222 copies rx388, and rx391 the same way, inside the rx000 follower.
+"""rx222 copies rx388, and rx391 and rx313 the same way, inside the rx000 follower.
 
 The rx000 copier keeps its own rules. Each book sends only for its own source,
 and only through the follower's existing rx222 login. The books take turns on
 the risk client's order query, then put the account box back on rx000.
 
-rx388 has copied since the night of 2026-12-11. rx391 starts when its book is
-created: the current book is the baseline. Orders already filled before a
+rx388 has copied since the night of 2026-12-11. rx391 and rx313 start when
+their books are created: the current book is the baseline. Orders already filled before a
 book's start are history. A resting open from before the start is copied only
 for the lots that trade after that. Any later order is copied only for the
 lots that have actually traded, one second after that fill is seen, as a
@@ -1018,9 +1018,6 @@ class Strategy:
             self._once(self.source, "paused", "%s paused, not copying" % self.source)
             return False
         if wall < self.start or not self.book.armed:
-            return False
-        if action.get("instrument") == "pb2701":
-            self._once(action["source"], "pb", "skip pb2701, the night close owns that rx222 position")
             return False
         if int(action["qty"]) < 1 or int(action["qty"]) > MAX_LOTS:
             self._once(action["source"], "size", "skip %s qty=%s" % (action["instrument"], action["qty"]))

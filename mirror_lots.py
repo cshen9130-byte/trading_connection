@@ -19,7 +19,7 @@ DEFAULT_TICKS = 3
 MAX_TICKS = 10
 DEFAULT_DELAY = 1
 MAX_DELAY = 30
-SOURCES = ("rx000", "rx388", "rx391")
+SOURCES = ("rx000", "rx388", "rx391", "rx313")
 # rx222 is the account that copies, so it is never a source.
 _NOT_A_SOURCE = frozenset({"rx222"})
 _ACCOUNT = re.compile(r"^[a-z][a-z0-9]{1,15}$")
@@ -101,7 +101,7 @@ def delay_seconds(row: dict) -> int:
 
 
 def _blank(source: str) -> dict:
-    """rx000 copies with both switches on. rx388 and rx391 are market, one for one."""
+    """rx000 copies with both switches on. rx388, rx391, and rx313 are market, one for one."""
     if source == "rx000":
         return {
             "multiple_on": True,

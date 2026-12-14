@@ -43,6 +43,7 @@ def test_extra_account_is_kept():
     assert "rx500" in saved["sources"]
     assert "rx388" in saved["sources"]
     assert "rx391" in saved["sources"]
+    assert "rx313" in saved["sources"]
     assert "rx000" in saved["sources"]
     assert "rx222" not in saved["sources"]
     assert saved["sources"]["rx500"]["multiple_on"] is False

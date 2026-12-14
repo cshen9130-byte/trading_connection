@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""rx222 does not copy rx000. This process still runs so rx388 and rx391 can be copied.
+"""rx222 does not copy rx000. This process still runs so rx388, rx391, and rx313 can be copied.
 
 Orders already in the book when this process arms are ignored. A later open,
 price or volume change is copied. A close is copied only after rx222 has a
@@ -2128,23 +2128,6 @@ class Follower:
         )
 
 
-def pb_close_busy():
-    path = os.path.join(ROOT, "close_pb_night.busy")
-    if not os.path.exists(path):
-        return False
-    try:
-        pid = int(open(path, encoding="utf-8").read().strip() or "0")
-    except (OSError, ValueError):
-        return False
-    if pid <= 0 or pid == os.getpid():
-        return False
-    handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
-    if not handle:
-        return False
-    ctypes.windll.kernel32.CloseHandle(handle)
-    return True
-
-
 _copy_fail_until = {}
 
 
@@ -2155,8 +2138,8 @@ def copy_source_names():
     except Exception:
         log("copy source list not read")
         log(traceback.format_exc())
-        return ["rx388", "rx391"]
-    return names or ["rx388", "rx391"]
+        return ["rx388", "rx391", "rx313"]
+    return names or ["rx388", "rx391", "rx313"]
 
 
 def ensure_copy_books(books, exchanges, ticks, module):
@@ -2237,9 +2220,6 @@ def main():
     log("risk user=%s" % user)
     ticks, exchanges = load_contracts()
     log("contracts ticks=%s exchanges=%s" % (len(ticks), len(exchanges)))
-    if pb_close_busy():
-        log("rx222 session belongs to the pb2701 close, follower stays logged out")
-        return 0
     os.makedirs(FLOW_DIR, exist_ok=True)
     api = tdapi.CThostFtdcTraderApi.CreateFtdcTraderApi(FLOW_DIR + os.sep)
     trader = Trader(api, cfg)

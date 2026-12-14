@@ -1,0 +1,17 @@
+[Unit]
+Description=Desk quant API gate
+After=network-online.target quant-tunnel.service
+Wants=quant-tunnel.service
+
+[Service]
+Environment=QUANT_LOGIN=http://127.0.0.1:3000/api/auth/login
+Environment=QUANT_TRADING_IP=47.102.251.152
+Environment=QUANT_GATE_SECRET_FILE=/etc/mom-quant-gate/secret
+Environment=QUANT_GATE_BIND=127.0.0.1
+Environment=QUANT_GATE_PORT=8774
+ExecStart=/usr/bin/python3 /opt/mom-quant-gate/quant_gate.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
