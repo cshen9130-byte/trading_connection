@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""rx222 copies rx000 orders seen in the server risk client after startup.
+"""rx222 does not copy rx000. This process still runs so rx388 and rx391 can be copied.
 
 Orders already in the book when this process arms are ignored. A later open,
 price or volume change is copied. A close is copied only after rx222 has a
@@ -1399,6 +1399,9 @@ class Follower:
     def apply(self, order, origin):
         if not self.armed or self.ignored(order):
             return
+        # rx222 does not copy rx000. Record it so a later restart cannot treat it as new.
+        self._baseline_order(order)
+        return
         if time.time() < self.arm_until:
             self._baseline_order(order)
             return
@@ -1721,6 +1724,7 @@ class Follower:
         return False
 
     def link_pairs(self):
+        return
         opens = [
             (key, state)
             for key, state in self.followed.items()
@@ -1790,6 +1794,7 @@ class Follower:
         return gap <= SPREAD_WINDOW
 
     def drive_spreads(self):
+        return
         now = time.time()
         for state in list(self.followed.values()):
             if state.get("offset") != OPEN or state.get("pair") or state.get("lone"):
@@ -1914,6 +1919,7 @@ class Follower:
         self._insert(state, limit, need)
 
     def rescue_pairs(self):
+        return
         seen = set()
         for key, state in list(self.followed.items()):
             other_key = state.get("pair")
@@ -2106,6 +2112,7 @@ class Follower:
             state["phase"] = "working"
 
     def sync(self):
+        return
         for state in list(self.followed.values()):
             self._pull(state)
 
@@ -2136,6 +2143,41 @@ def pb_close_busy():
         return False
     ctypes.windll.kernel32.CloseHandle(handle)
     return True
+
+
+_copy_fail_until = {}
+
+
+def copy_source_names():
+    try:
+        import mirror_lots
+        names = [name for name in mirror_lots.load_config()["sources"] if name not in ("rx000", "rx222")]
+    except Exception:
+        log("copy source list not read")
+        log(traceback.format_exc())
+        return ["rx388", "rx391"]
+    return names or ["rx388", "rx391"]
+
+
+def ensure_copy_books(books, exchanges, ticks, module):
+    """Start a book for every saved source. Existing books are left alone."""
+    have = {book.source for book in books}
+    now = time.time()
+    for name in copy_source_names():
+        if name in have or _copy_fail_until.get(name, 0) > now:
+            continue
+        try:
+            if name == "rx388":
+                books.append(module.Strategy(exchanges, ticks=ticks))
+                log("rx388 follow loaded. rx222 copies rx388 fills from 21:00, one second after they trade. Pending orders are not copied. rx222 does not copy rx000")
+            else:
+                books.append(module.strategy_for(exchanges, name, time.time(), ticks=ticks))
+                log("%s follow loaded. rx222 copies new fills one second after they trade, same rules as rx388. Pending orders are not copied. The current book is the baseline" % name)
+            have.add(name)
+        except Exception:
+            _copy_fail_until[name] = now + 30
+            log("%s follow not loaded" % name)
+            log(traceback.format_exc())
 
 
 def main():
@@ -2266,17 +2308,20 @@ def main():
         ) or "none"
         preference = preference_ticks()
         log(
-            "ARMED %s -> %s. Existing orders are ignored. A memory re-read cannot start a follow. A pair waits until either leg is %s ticks better than rx000, then both legs are sent at that live price. A single open copies %s ticks better. A hedge inside %ss is sent at market. A close hits the live bid or ask and does not use the %s-tick offset. Closes copy only after a filled follow open. Held: %s"
-            % (ACCOUNT, cfg["userid"], preference, preference, PAIR_WINDOW, preference, held)
+            "ARMED %s -> %s. rx222 does not copy rx000. Existing rx000 orders are only a baseline. Held: %s"
+            % (ACCOUNT, cfg["userid"], held)
         )
-        rx388 = None
+        rx_books = []
+        extra_turn = 0
         try:
             import follow_rx388
-            rx388 = follow_rx388.Strategy(exchanges)
-            log("rx388 follow loaded. rx222 copies new rx388 orders from 21:00 with market orders. rx000 rules unchanged")
         except Exception:
-            log("rx388 follow not loaded")
+            follow_rx388 = None
+            log("account follow module not loaded")
             log(traceback.format_exc())
+        if follow_rx388 is not None:
+            ensure_copy_books(rx_books, exchanges, ticks, follow_rx388)
+        next_sources = time.time() + 1
         query_out = False
         click_at = 0.0
         next_beat = time.time() + 30
@@ -2312,10 +2357,18 @@ def main():
             follower.link_pairs()
             follower.drive_spreads()
             follower.rescue_pairs()
-            hold = False
-            if rx388 is not None and not follower.need_order_baseline and time.time() >= follower.arm_until:
+            if follow_rx388 is not None and time.time() >= next_sources:
+                next_sources = time.time() + 1
                 try:
-                    hold = rx388.tick(client, trader, query_out, time.time())
+                    ensure_copy_books(rx_books, exchanges, ticks, follow_rx388)
+                except Exception:
+                    log(traceback.format_exc())
+            hold = False
+            if rx_books and not follower.need_order_baseline and time.time() >= follower.arm_until:
+                try:
+                    hold, extra_turn = follow_rx388.tick_books(
+                        rx_books, extra_turn, client, trader, query_out, time.time()
+                    )
                 except Exception:
                     log(traceback.format_exc())
                     hold = False

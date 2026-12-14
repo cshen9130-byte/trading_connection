@@ -1,14 +1,21 @@
 # -*- coding: utf-8 -*-
-"""rx222 copies rx388 from the night of 2026-12-11, inside the rx000 follower.
+"""rx222 copies rx388, and rx391 the same way, inside the rx000 follower.
 
-The rx000 copier keeps its own rules. This book only sends for rx388, and only
-through the follower's existing rx222 login. Orders already filled before 21:00 are history. A resting open from before
-21:00 is copied only for the lots that trade after that. A new open is sent
-1 second after it is first seen, as a market order. A close of lots this book opened is sent immediately, also as a
-market order. A close that only reduces history is ignored. There is no tick
-offset and no hedge or spread pairing.
+The rx000 copier keeps its own rules. Each book sends only for its own source,
+and only through the follower's existing rx222 login. The books take turns on
+the risk client's order query, then put the account box back on rx000.
+
+rx388 has copied since the night of 2026-12-11. rx391 starts when its book is
+created: the current book is the baseline. Orders already filled before a
+book's start are history. A resting open from before the start is copied only
+for the lots that trade after that. Any later order is copied only for the
+lots that have actually traded, one second after that fill is seen, as a
+market order. Pending size is not copied. A close uses the same rule, and
+only for lots this book opened. A close that only reduces history is ignored.
+There is no tick offset and no hedge or spread pairing.
 """
 import json
+import math
 import os
 import time
 
@@ -29,7 +36,6 @@ BUY = "0"
 SELL = "1"
 OPEN = "0"
 WORKING = ("1", "3")
-RESTING = ("0", "1", "3")
 TERMINAL = ("0", "2", "4", "5", "rejected")
 CTP_DONE = ("0", "2", "4", "5", "rejected")
 
@@ -66,21 +72,53 @@ _MEM_STATUS = {
 
 NIGHT_TO_0100 = {"cu", "al", "zn", "pb", "ni", "sn", "ss", "bc", "ao", "ad"}
 NIGHT_TO_0230 = {"au", "ag"}
-NO_FRIDAY_NIGHT = {"SHFE", "INE"}
 
 
-def log(msg):
+def log(msg, path=None):
     stamp = time.strftime("%Y-%m-%d %H:%M:%S")
     line = "%s %s" % (stamp, msg)
+    target = path or LOG_PATH
     try:
-        folder = os.path.dirname(LOG_PATH)
+        folder = os.path.dirname(target)
         if folder and not os.path.isdir(folder):
             os.makedirs(folder)
-        with open(LOG_PATH, "a", encoding="utf-8") as handle:
+        with open(target, "a", encoding="utf-8") as handle:
             handle.write(line + "\n")
     except OSError:
         pass
     print(line, flush=True)
+
+
+def strategy_for(exchanges, source, start, ticks=None):
+    """A book for one source account, with its own log and state file."""
+    return Strategy(
+        exchanges,
+        source=source,
+        state_path=os.path.join(ROOT, "runtime", "follow_%s_state.json" % source),
+        log_path=os.path.join(ROOT, "follow_%s.log" % source),
+        start=start,
+        ticks=ticks,
+    )
+
+
+def passive_limit(side, price, tick, preference):
+    """Same-size limit, preference ticks more passive. None when the price is unusable."""
+    try:
+        price = float(price)
+        tick = float(tick)
+        preference = int(preference)
+    except (TypeError, ValueError):
+        return None
+    if price <= 0 or tick <= 0 or preference < 0:
+        return None
+    steps = int(math.floor(price / tick + 0.5))
+    steps += -preference if side == BUY else preference
+    if steps <= 0:
+        return None
+    value = steps * tick
+    if tick >= 1:
+        return float(int(round(value)))
+    return round(value, 6)
 
 
 def product_of(instrument):
@@ -96,46 +134,37 @@ def product_of(instrument):
 def tradable(instrument, exchange, when=None):
     """True while this contract's exchange is in a session.
 
-    Friday night is open for DCE, CZCE and GFEX. SHFE and INE are shut on
-    Friday night. CFFEX has no night session.
+    A normal Friday night is open, including SHFE and INE. Monday's night
+    is Friday 21:00. Saturday and Sunday do not start a session. CFFEX has
+    no night session.
     """
     when = when or time.localtime()
     weekday = when.tm_wday
     minutes = when.tm_hour * 60 + when.tm_min
-    if weekday == 5:
-        return False
-    if weekday == 6 and minutes < 21 * 60:
-        return False
     day = (
         (9 * 60 <= minutes < 10 * 60 + 15)
         or (10 * 60 + 30 <= minutes < 11 * 60 + 30)
         or (13 * 60 + 30 <= minutes < 15 * 60)
     )
-    if weekday != 6 and day:
+    if weekday <= 4 and day:
         return True
     if exchange in ("CFFEX",):
         return False
     product = product_of(instrument)
-    friday_night = weekday == 4 and minutes >= 15 * 60
-    if friday_night and exchange in NO_FRIDAY_NIGHT:
-        return False
     if product in NIGHT_TO_0230:
-        if friday_night:
-            return False
-        return minutes >= 21 * 60 or minutes < 2 * 60 + 30
+        if weekday <= 4 and minutes >= 21 * 60:
+            return True
+        return 1 <= weekday <= 5 and minutes < 2 * 60 + 30
     if product in NIGHT_TO_0100:
-        if friday_night:
-            return False
-        return minutes >= 21 * 60 or minutes < 60
-    if minutes >= 21 * 60 and minutes < 23 * 60:
-        return exchange not in NO_FRIDAY_NIGHT or not friday_night
-    return False
+        if weekday <= 4 and minutes >= 21 * 60:
+            return True
+        return 1 <= weekday <= 5 and minutes < 60
+    return weekday <= 4 and 21 * 60 <= minutes < 23 * 60
 
 
 def target_lots(status, original, traded):
-    if status in RESTING:
-        return max(0, int(original))
-    return max(0, int(traded))
+    """Lots to copy. Pending size is ignored; only traded lots count."""
+    return max(0, int(traded or 0))
 
 
 def opposite(side):
@@ -158,6 +187,17 @@ def ctp_offset(offset, exchange):
     if offset == "4":
         return "4"
     return "1"
+
+
+def copy_offset(op, row):
+    """An open copies as an open. A cut of an open must close, not sell-open."""
+    exchange = row.get("exchange") or ""
+    if op == "open":
+        return ctp_offset(OPEN, exchange)
+    raw = row.get("offset") or ""
+    if raw == OPEN:
+        raw = "1"
+    return ctp_offset(raw, exchange)
 
 
 def row_from_match(match, exchanges):
@@ -304,8 +344,13 @@ class OrderTail:
             return
         err = _QRY_ERR.search(line)
         if err is not None:
-            self.batches.pop(err.group(1), None)
-            self.batch_account.pop(err.group(1), None)
+            ident = err.group(1)
+            if "\u6ca1\u6709\u62a5\u5355\u8bb0\u5f55" in line:
+                self.batches.setdefault(ident, [])
+                self._commit(ident, accept_empty=True)
+            else:
+                self.batches.pop(ident, None)
+                self.batch_account.pop(ident, None)
 
     def _commit(self, ident, accept_empty):
         account = self.batch_account.get(ident)
@@ -331,11 +376,12 @@ class OrderTail:
 
 
 class Book:
-    """Which rx388 orders to copy, and how many lots rx222 already copied."""
+    """Which source orders to copy, and how many lots rx222 already copied."""
 
-    def __init__(self, start=START_WALL, path=None):
+    def __init__(self, start=START_WALL, path=None, source=None):
         self.start = float(start)
         self.path = path
+        self.source = source
         self.history = set()
         self.pending = {}
         self.tracked = {}
@@ -526,6 +572,12 @@ class Book:
         row["original"] = int(order.get("original") or 0)
         row["traded"] = int(order.get("traded") or 0)
         row["when"] = order.get("when") or row.get("when") or ""
+        try:
+            price = float(order.get("price") or 0)
+        except (TypeError, ValueError):
+            price = 0.0
+        if price > 0:
+            row["price"] = price
         return row
 
     def _held(self, row):
@@ -591,11 +643,19 @@ class Book:
             and int(order.get("traded") or 0) < int(order.get("original") or 0)
         )
 
-    def _plan_open(self, row, mono, wall):
-        if row.get("fill_only"):
-            target = max(0, int(row["traded"]) - int(row.get("fill_base") or 0))
-        else:
-            target = target_lots(row["status"], row["original"], row["traded"])
+    def _wait(self):
+        """Seconds after a fill is seen. Books with no source keep the built-in one second."""
+        if not self.source:
+            return OPEN_WAIT
+        try:
+            import mirror_lots
+            row = mirror_lots.source_row(self.source)
+        except Exception:
+            return OPEN_WAIT
+        return float(mirror_lots.delay_seconds(row))
+
+    def _note_target(self, row, target, mono, wall):
+        """Remember the filled size. True once that size has been seen for the delay."""
         last = row.get("last_target")
         if last is None:
             row["last_target"] = target
@@ -607,19 +667,29 @@ class Book:
             row["grow_wall"] = wall
         else:
             row["last_target"] = target
+        return mono - float(row["grow_mono"]) >= self._wait()
+
+    def _open_have(self, row):
+        """Lots of this order still on, counting a cut that put an early copy back."""
+        inflight = self._held(row)
+        unresolved = max(0, int(row["open_sent"]) - int(row["open_filled"]) - inflight - int(row["open_reserved"]))
+        opened = int(row["open_filled"]) + inflight + int(row["open_reserved"]) + unresolved
+        covered = int(row["cut_filled"]) + int(row["cut_reserved"]) + self._cut_inflight(row["id"])
+        return max(0, opened - covered)
+
+    def _plan_open(self, row, mono, wall):
+        if row.get("fill_only"):
+            target = max(0, int(row["traded"]) - int(row.get("fill_base") or 0))
+        else:
+            target = target_lots(row["status"], row["original"], row["traded"])
+        ready = self._note_target(row, target, mono, wall)
         inflight = self._held(row)
         if target == 0 and int(row["open_filled"]) == 0 and inflight == 0 and int(row["open_reserved"]) == 0:
-            if row.get("fill_only"):
-                if row["status"] not in WORKING:
-                    row["dead"] = True
-                return []
-            if row["status"] in TERMINAL or mono - float(row["first_mono"]) >= OPEN_WAIT:
+            if row["status"] not in WORKING:
                 row["dead"] = True
             return []
-        sendable = target if mono - float(row["grow_mono"]) >= OPEN_WAIT else min(target, int(row["open_filled"]) + inflight + int(row["open_reserved"]))
-        have = int(row["open_filled"]) + inflight + int(row["open_reserved"])
-        unresolved = max(0, int(row["open_sent"]) - int(row["open_filled"]) - inflight - int(row["open_reserved"]))
-        have += unresolved
+        have = self._open_have(row)
+        sendable = target if ready else min(target, have)
         actions = []
         need = sendable - have
         if need > 0:
@@ -658,6 +728,7 @@ class Book:
 
     def _plan_close(self, row, mono, wall):
         target = target_lots(row["status"], row["original"], row["traded"])
+        ready = self._note_target(row, target, mono, wall)
         held = opposite(row["side"])
         key = net_key(row["instrument"], held, row["hedge"])
         room = int(self.net.get(key) or 0) - self._close_load(key)
@@ -667,7 +738,8 @@ class Book:
                 row["dead"] = True
             return []
         already = int(row["close_filled"]) + int(row["close_reserved"]) + self._close_inflight(row["id"])
-        take = min(target, max(room, 0)) - already
+        due = target if ready else min(target, already)
+        take = min(due, max(room, 0)) - already
         if take <= 0:
             return []
         action = self._reserve_close(row, take, "close")
@@ -721,9 +793,10 @@ class Book:
             "qty": int(qty),
             "source": row["id"],
             "exchange": row.get("exchange") or "",
-            "offset": ctp_offset(OPEN if op == "open" else row["offset"], row.get("exchange") or ""),
+            "offset": copy_offset(op, row),
             "bucket": bucket,
             "key": net_key(row["instrument"], held if op == "close" else side, row["hedge"]),
+            "price": float(row.get("price") or 0),
         }
 
     def unreserve(self, action):
@@ -793,15 +866,16 @@ class Book:
 
 
 class MemoryWatch:
-    """Same order-struct scan as the rx000 copier, aimed at rx388."""
+    """Same order-struct scan as the rx000 copier, aimed at one source account."""
 
-    def __init__(self, pid):
+    def __init__(self, pid, source=None):
         self.pid = pid
         self.handle = None
         self.known = {}
         self.hot = set()
         self.mention = set()
-        self.needle = SOURCE.encode("ascii")
+        self.source = source or SOURCE
+        self.needle = self.source.encode("ascii")
         self.ready = False
 
     def open(self):
@@ -852,7 +926,7 @@ class MemoryWatch:
                     order = lp.parse_order(data, order_at)
                 except (UnicodeDecodeError, ValueError, TypeError):
                     order = None
-                if order is None or order.get("account") != SOURCE or not order.get("listed"):
+                if order is None or order.get("account") != self.source or not order.get("listed"):
                     continue
                 mapped = row_from_memory(order, exchanges)
                 if mapped and mapped["order_id"] not in ("", "-1", "0"):
@@ -863,10 +937,14 @@ class MemoryWatch:
 
 
 class Strategy:
-    def __init__(self, exchanges):
+    def __init__(self, exchanges, source=None, state_path=None, log_path=None, start=None, ticks=None):
+        self.source = source or SOURCE
+        self.log_path = log_path or LOG_PATH
+        self.start = START_WALL if start is None else float(start)
         self.exchanges = exchanges or {}
-        self.book = Book(START_WALL, STATE_PATH)
-        self.tail = OrderTail(SOURCE, self.exchanges)
+        self.ticks = ticks or {}
+        self.book = Book(self.start, state_path or STATE_PATH, self.source)
+        self.tail = OrderTail(self.source, self.exchanges)
         self.memory = None
         self.disabled = False
         self.phase = "idle"
@@ -882,28 +960,33 @@ class Strategy:
         except Exception:
             self.self_ok = False
             self.disabled = True
-            log("rx388 self-check failed, strategy will not send")
+            self._log("%s self-check failed, strategy will not send" % self.source)
             return
         loaded = self.book.load(time.monotonic(), time.time())
         try:
             self.tail.prime()
         except OSError:
             pass
-        log(
-            "rx388 book loaded=%s history=%s armed=%s start=%s"
-            % (loaded, len(self.book.history), self.book.armed, time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(START_WALL)))
+        self._log(
+            "%s book loaded=%s history=%s armed=%s start=%s"
+            % (self.source, loaded, len(self.book.history), self.book.armed, time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.start)))
         )
 
-    def tick(self, client, trader, query_out, wall):
+    def _log(self, msg):
+        log(msg, self.log_path)
+
+    def tick(self, client, trader, query_out, wall, ui=True):
         if self.disabled:
             return False
         mono = time.monotonic()
         try:
             self._consume(trader, mono, wall)
             self._pull(trader, mono)
+            if not ui:
+                return False
             return self._ui(client, query_out, wall, mono)
         finally:
-            if self.phase == "idle":
+            if ui and self.phase == "idle":
                 try:
                     if client.account_text() not in ("", RESTORE):
                         client.set_account(RESTORE, query=False)
@@ -922,8 +1005,19 @@ class Strategy:
                 continue
             self._send(trader, action)
 
+    def _copy_settings(self):
+        try:
+            import mirror_lots
+            return mirror_lots.source_row(self.source)
+        except Exception:
+            return None
+
     def _allow(self, action, wall):
-        if wall < START_WALL or not self.book.armed:
+        settings = self._copy_settings()
+        if settings and settings.get("paused"):
+            self._once(self.source, "paused", "%s paused, not copying" % self.source)
+            return False
+        if wall < self.start or not self.book.armed:
             return False
         if action.get("instrument") == "pb2701":
             self._once(action["source"], "pb", "skip pb2701, the night close owns that rx222 position")
@@ -945,9 +1039,32 @@ class Strategy:
         if mark in self.skips:
             return
         self.skips.add(mark)
-        log(msg)
+        self._log(msg)
 
     def _send(self, trader, action):
+        settings = self._copy_settings()
+        if settings and settings.get("ticks_on"):
+            tick = float((self.ticks or {}).get(action["instrument"]) or 0)
+            limit = passive_limit(action.get("side_code"), action.get("price"), tick, settings.get("ticks_set") or 0)
+            if limit is not None:
+                ref, ret = trader.send(
+                    action["instrument"],
+                    action["exchange"],
+                    action.get("side_code") or BUY,
+                    action["offset"],
+                    action["hedge"],
+                    limit,
+                    int(action["qty"]),
+                )
+                self.book.mark_sent(ref, action)
+                self._log(
+                    "%s %s %s %s %s vol=%s px=%s ref=%s ret=%s source=%s"
+                    % (self.source, action["op"], action["instrument"], action["side"], action["bucket"], action["qty"], limit, ref, ret, action["source"])
+                )
+                if ret != 0:
+                    self.book.on_report(ref, 0, "rejected", "ret=%s" % ret)
+                return
+            self._once(action["source"], "tick-price", "%s ticks on but no price for %s, market instead" % (self.source, action["instrument"]))
         style = "five" if action["exchange"] in ("SHFE", "INE") else "any"
         ref, ret = trader.send_market(
             action["instrument"],
@@ -959,9 +1076,9 @@ class Strategy:
             style,
         )
         self.book.mark_sent(ref, action)
-        log(
-            "rx388 %s %s %s %s vol=%s ref=%s ret=%s source=%s"
-            % (action["op"], action["instrument"], action["side"], action["bucket"], action["qty"], ref, ret, action["source"])
+        self._log(
+            "%s %s %s %s %s vol=%s ref=%s ret=%s source=%s"
+            % (self.source, action["op"], action["instrument"], action["side"], action["bucket"], action["qty"], ref, ret, action["source"])
         )
         if ret != 0:
             self.book.on_report(ref, 0, "rejected", "ret=%s" % ret)
@@ -981,9 +1098,10 @@ class Strategy:
     def _ui(self, client, query_out, wall, mono):
         if wall >= self.next_beat:
             nets = ",".join("%s=%s" % (key, qty) for key, qty in sorted(self.book.net.items()) if qty) or "flat"
-            log(
-                "rx388 alive phase=%s batches=%s history=%s pending=%s tracked=%s net=%s edit=%s"
+            self._log(
+                "%s alive phase=%s batches=%s history=%s pending=%s tracked=%s net=%s edit=%s"
                 % (
+                    self.source,
                     self.phase,
                     self.tail.batches_seen,
                     len(self.book.history),
@@ -998,7 +1116,7 @@ class Strategy:
         if self.phase == "idle":
             if query_out or wall < self.next_query:
                 return False
-            client.set_account(SOURCE, query=self.use_query)
+            client.set_account(self.source, query=self.use_query)
             self.batch_mark = self.tail.batches_seen
             if self.use_query:
                 self.phase = "wait-acc"
@@ -1008,7 +1126,7 @@ class Strategy:
             self.phase_at = wall
             return True
         if self.phase == "wait-acc":
-            if self.tail.saw_account(SOURCE) or wall - self.phase_at >= ACC_WAIT:
+            if self.tail.saw_account(self.source) or wall - self.phase_at >= ACC_WAIT:
                 client.click_orders()
                 self.phase = "wait-book"
                 self.phase_at = wall
@@ -1023,7 +1141,7 @@ class Strategy:
                 self.misses += 1
                 if self.misses >= 3 and not self.use_query:
                     self.use_query = True
-                    log("rx388 order query did not switch, using account query click")
+                    self._log("%s order query did not switch, using account query click" % self.source)
                 self._back(client, wall)
             return True
         if self.phase == "wait-back":
@@ -1051,7 +1169,41 @@ class Strategy:
             pass
         self.phase = "idle"
         self.next_query = wall + QUERY_GAP
-        log("rx388 query aborted, account restored")
+        self._log("%s query aborted, account restored" % self.source)
+
+
+def tick_books(books, turn, client, trader, query_out, wall):
+    """Run every book once. Only one book may switch the risk-client account.
+
+    A book that is already on the account screen keeps it. Otherwise the next
+    book in turn is offered the screen, and a book that declines leaves it
+    for the one after. rx000 still queries between those turns.
+    """
+    if not books:
+        return False, turn
+    active = None
+    for book in books:
+        if book.phase != "idle":
+            active = book
+            break
+    if active is not None:
+        hold = False
+        for book in books:
+            if book.tick(client, trader, query_out, wall, ui=(book is active)):
+                hold = True
+        return hold, turn
+    n = len(books)
+    accepted = None
+    hold = False
+    for step in range(n):
+        idx = (turn + step) % n
+        took = books[idx].tick(client, trader, query_out, wall, ui=(accepted is None))
+        if accepted is None and took:
+            accepted = idx
+            hold = True
+    if accepted is not None:
+        turn = (accepted + 1) % n
+    return hold, turn
 
 
 def self_check():
@@ -1068,6 +1220,11 @@ def self_check():
     actions = book.note_clock(10.0, start + 1)
     assert actions == []
     actions = book.note_clock(11.0, start + 2)
+    assert actions == []
+    assert book.tracked["2"].get("dead") is not True
+    filled = dict(fresh, status="0", traded=6)
+    assert book.note_snapshot([day, filled], 12.0, start + 3) == []
+    actions = book.note_clock(13.0, start + 4)
     assert len(actions) == 1 and actions[0]["op"] == "open" and actions[0]["qty"] == 6
     book.mark_sent("r1", actions[0])
     book.on_report("r1", 6, "0", "")
@@ -1078,8 +1235,12 @@ def self_check():
     book2.saw_before = True
     book2.armed = True
     assert book2.note_snapshot([fresh, other], 0.0, start + 1) == []
-    fired = book2.note_clock(1.0, start + 2)
-    assert sorted(item["side"] for item in fired) == ["buy", "sell"]
+    assert book2.note_clock(1.0, start + 2) == []
+    assert book2.tracked["2"].get("dead") is not True
+    assert book2.tracked["3"].get("dead") is not True
+    assert book2.note_snapshot([dict(fresh, status="0", traded=6), other], 2.0, start + 3) == []
+    fired = book2.note_clock(3.0, start + 4)
+    assert len(fired) == 1 and fired[0]["side"] == "buy" and fired[0]["qty"] == 6
 
     cancelled = Book(start)
     cancelled.saw_before = True
@@ -1093,13 +1254,22 @@ def self_check():
     close_book.saw_before = True
     close_book.armed = True
     close_book.net[net_key("m2703", BUY, "1")] = 6
-    closing = dict(fresh, order_id="8", side=SELL, offset="1", original=4, status="3")
-    sent = close_book.note_snapshot([closing], 5.0, start + 5)
+    closing = dict(fresh, order_id="8", side=SELL, offset="1", original=4, status="3", traded=0)
+    assert close_book.note_snapshot([closing], 5.0, start + 5) == []
+    assert close_book.note_clock(6.0, start + 6) == []
+    assert close_book.tracked["8"].get("dead") is not True
+    filled_close = dict(closing, status="0", traded=4)
+    assert close_book.note_snapshot([filled_close], 6.0, start + 6) == []
+    sent = close_book.note_clock(7.0, start + 7)
     assert len(sent) == 1 and sent[0]["op"] == "close" and sent[0]["qty"] == 4 and sent[0]["side"] == "sell"
-    too_big = dict(closing, order_id="7", original=10)
-    close_book.unreserve(sent[0])
-    capped = close_book.note_snapshot([too_big], 5.0, start + 5)
-    assert capped[0]["qty"] == 6
+    cap = Book(start)
+    cap.saw_before = True
+    cap.armed = True
+    cap.net[net_key("m2703", BUY, "1")] = 6
+    too_big = dict(closing, order_id="7", original=10, status="0", traded=10)
+    assert cap.note_snapshot([too_big], 5.0, start + 5) == []
+    capped = cap.note_clock(6.0, start + 6)
+    assert len(capped) == 1 and capped[0]["qty"] == 6
 
     old_close = Book(start)
     old_close.saw_before = True
@@ -1111,15 +1281,22 @@ def self_check():
     grown = Book(start)
     grown.saw_before = True
     grown.armed = True
-    grown.note_snapshot([dict(fresh, order_id="4", original=10, status="3")], 0.0, start + 1)
-    first = grown.note_clock(1.0, start + 2)
-    assert first[0]["qty"] == 10
+    pending = dict(fresh, order_id="4", original=10, status="3", traded=0)
+    grown.note_snapshot([pending], 0.0, start + 1)
+    assert grown.note_clock(1.0, start + 2) == []
+    assert grown.tracked["4"].get("dead") is not True
+    assert grown.note_snapshot([dict(pending, original=15)], 1.2, start + 2.2) == []
+    assert grown.note_clock(2.2, start + 3.2) == []
+    assert grown.note_snapshot([dict(pending, status="1", traded=4)], 3.0, start + 4) == []
+    assert grown.note_clock(3.5, start + 4.5) == []
+    first = grown.note_clock(4.0, start + 5)
+    assert first and first[0]["qty"] == 4
     grown.mark_sent("g", first[0])
-    grown.on_report("g", 10, "0", "")
-    grown.note_snapshot([dict(fresh, order_id="4", original=15, status="3", traded=10)], 1.2, start + 2.2)
-    assert grown.note_clock(1.5, start + 2.5) == []
-    more = grown.note_clock(2.2, start + 3.2)
-    assert more and more[0]["qty"] == 5
+    grown.on_report("g", 4, "0", "")
+    grown.note_snapshot([dict(pending, status="0", original=15, traded=10)], 5.0, start + 6)
+    assert grown.note_clock(5.5, start + 6.5) == []
+    more = grown.note_clock(6.0, start + 7)
+    assert more and more[0]["qty"] == 6
 
     cut = Book(start)
     cut.saw_before = True
@@ -1130,6 +1307,7 @@ def self_check():
     cut.on_report("c", 6, "0", "")
     reduced = cut.note_snapshot([dict(fresh, order_id="5", original=6, status="5", traded=2)], 3.0, start + 4)
     assert reduced and reduced[0]["op"] == "close" and reduced[0]["qty"] == 4
+    assert reduced[0]["offset"] == "1" and reduced[0]["side"] == "sell"
 
     late = Book(start)
     filled_old = dict(fresh, order_id="2", status="0", traded=6)
@@ -1167,18 +1345,88 @@ def self_check():
 
     friday_night = time.struct_time((2026, 12, 11, 21, 30, 0, 4, 345, 0))
     friday_day = time.struct_time((2026, 12, 11, 15, 30, 0, 4, 345, 0))
+    after_midnight = time.struct_time((2026, 12, 12, 0, 30, 0, 5, 346, 0))
+    sunday_night = time.struct_time((2026, 12, 13, 21, 30, 0, 6, 347, 0))
     monday_night = time.struct_time((2026, 12, 14, 21, 30, 0, 0, 348, 0))
     assert tradable("m2703", "DCE", friday_night)
-    assert not tradable("cu2701", "SHFE", friday_night)
+    assert tradable("cu2701", "SHFE", friday_night)
+    assert tradable("sc2701", "INE", friday_night)
+    assert tradable("cu2701", "SHFE", after_midnight)
+    assert not tradable("m2703", "DCE", after_midnight)
     assert not tradable("m2703", "DCE", friday_day)
+    assert not tradable("cu2701", "SHFE", sunday_night)
     assert tradable("cu2701", "SHFE", monday_night)
     assert not tradable("IF2701", "CFFEX", monday_night)
+    assert tradable("IF2701", "CFFEX", time.struct_time((2026, 12, 14, 9, 30, 0, 0, 348, 0)))
     book = Book(start, None)
     book.note_snapshot([resting], 0.0, start - 5)
     assert "w" in book.pending
+
+    empty = OrderTail("rx391", {})
+    empty._line("[2026-12-14 09:44:01 930 1928] <App> [0x0000014b]<Req> ReqQryOrder [rx391][]")
+    empty._line(
+        "[2026-12-14 09:44:02 072 1a60] [0x0000014b]<Error> OnRspQryOrder, [-1][\u6ca1\u6709\u62a5\u5355\u8bb0\u5f55]"
+    )
+    empty._line("[2026-12-14 09:44:02 072 1a60] <App> [0x0000014b]<Rsp> QryOrder finished")
+    assert empty.batches_seen == 1 and empty.ready == [[]]
+    blank = Book(start)
+    assert blank.note_snapshot([], 1.0, start + 5) == []
+    assert blank.armed and blank.late
+    opened = blank.note_snapshot([dict(fresh, order_id="n", original=1, status="3")], 2.0, start + 6)
+    assert opened == []
+    assert blank.note_clock(3.0, start + 7) == []
+    assert blank.tracked["n"].get("dead") is not True
+    assert blank.note_snapshot([dict(fresh, order_id="n", original=1, status="0", traded=1)], 4.0, start + 8) == []
+    followed_new = blank.note_clock(5.0, start + 9)
+    assert len(followed_new) == 1 and followed_new[0]["qty"] == 1
+
+    meal = Book(start)
+    meal.saw_before = True
+    meal.armed = True
+    bids = [
+        dict(fresh, order_id="599", original=4, status="3", traded=0),
+        dict(fresh, order_id="611", original=4, status="3", traded=0),
+        dict(fresh, order_id="625", original=5, status="3", traded=0),
+    ]
+    assert meal.note_snapshot(bids, 0.0, start + 1) == []
+    assert meal.note_clock(30.0, start + 31) == []
+    filled_bid = dict(bids[0], status="0", traded=4)
+    assert meal.note_snapshot([filled_bid, bids[1], bids[2]], 40.0, start + 41) == []
+    copied = meal.note_clock(41.0, start + 42)
+    assert len(copied) == 1 and copied[0]["qty"] == 4 and copied[0]["source"] == "599"
+    assert meal.tracked["611"].get("dead") is not True
+    assert meal.tracked["625"].get("dead") is not True
+
+    class _Stub:
+        def __init__(self):
+            self.phase = "idle"
+            self.calls = []
+
+        def tick(self, client, trader, query_out, wall, ui=True):
+            self.calls.append(ui)
+            if ui and not query_out:
+                self.phase = "wait-book"
+                return True
+            return False
+
+    first, second = _Stub(), _Stub()
+    hold, turn = tick_books([first, second], 0, None, None, False, 0)
+    assert hold and turn == 1 and first.calls == [True] and second.calls == [False]
+    first.phase = "idle"
+    hold, turn = tick_books([first, second], turn, None, None, False, 0)
+    assert hold and turn == 0 and second.calls[-1] is True and first.calls[-1] is False
+    second.phase = "wait-book"
+    first.calls.clear()
+    second.calls.clear()
+    hold, turn = tick_books([first, second], turn, None, None, False, 0)
+    assert hold and turn == 0 and first.calls == [False] and second.calls == [True]
+    first.phase = "idle"
+    second.phase = "idle"
+    hold, turn = tick_books([first, second], 0, None, None, True, 0)
+    assert hold is False and turn == 0 and first.calls[-1] is True and second.calls[-1] is True
     return True
 
 
 if __name__ == "__main__":
     ok = self_check()
-    print("rx388 self-check %s" % ("ok" if ok else "failed"))
+    print("follow book self-check %s" % ("ok" if ok else "failed"))

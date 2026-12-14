@@ -35,8 +35,24 @@ CONFIGS = {
     "rx000": HERE / "congfig_rx000.txt",
     "rx222": HERE / "congfig_rx222.txt",
 }
-# rx000 trades four times the written signal. Later signals use the same multiple.
+# Starting multiple. rx000 stays at 4 until the desk applies a new one.
 SIGNAL_SCALE = {"rx000": 4}
+
+
+def _signal_scale(run: dict) -> int:
+    """Lots multiplier for the next signal. An old run keeps the account default."""
+    raw = run.get("signal_scale")
+    if raw is None:
+        raw = SIGNAL_SCALE.get(run.get("account")) or 1
+    try:
+        number = int(raw)
+    except (TypeError, ValueError):
+        number = 1
+    if number < 1:
+        return 1
+    if number > mirror_lots.MAX_MULTIPLE:
+        return mirror_lots.MAX_MULTIPLE
+    return number
 
 _lock = threading.Lock()
 _runs: list[dict] = []
@@ -121,6 +137,7 @@ def _public(run: dict) -> dict:
         "updated": run.get("updated") or "",
         "log": list(run.get("log") or [])[-12:],
         "working": bool(worker.get("pid")),
+        "signal_scale": _signal_scale(run),
     }
 
 
@@ -488,64 +505,75 @@ def _follower_pid() -> int:
     return pid
 
 
-def _mirror_file() -> dict:
-    data = _read_json(mirror_lots.PATH)
-    try:
-        multiple = int(data.get("multiple") or 1)
-    except (TypeError, ValueError):
-        multiple = 1
-    if multiple < 1:
-        multiple = 1
-    if multiple > mirror_lots.MAX_MULTIPLE:
-        multiple = mirror_lots.MAX_MULTIPLE
-    ticks = mirror_lots.clamp_ticks(data.get("ticks") if "ticks" in data else mirror_lots.DEFAULT_TICKS)
-    log = data.get("log") if isinstance(data.get("log"), list) else []
-    return {
-        "multiple": multiple,
-        "paused": bool(data.get("paused")),
-        "ticks": ticks,
-        "log": [str(line) for line in log][-40:],
-    }
+def _source_of(run_id: str) -> str:
+    if run_id == MIRROR_ID:
+        return "rx000"
+    prefix = "rx222-follow-"
+    if not run_id.startswith(prefix):
+        return ""
+    name = mirror_lots.account_name(run_id[len(prefix):])
+    if not name or name in ("rx000", "rx222"):
+        return ""
+    if name not in mirror_lots.load_config()["sources"]:
+        return ""
+    return name
 
 
-def _write_mirror(state: dict) -> None:
-    RUNTIME.mkdir(parents=True, exist_ok=True)
-    payload = {
-        "multiple": int(state["multiple"]),
-        "paused": bool(state["paused"]),
-        "ticks": mirror_lots.clamp_ticks(state.get("ticks", mirror_lots.DEFAULT_TICKS)),
-        "log": list(state.get("log") or [])[-40:],
-    }
-    tmp = mirror_lots.PATH.with_suffix(".tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp.replace(mirror_lots.PATH)
-    mirror_lots.load_mirror(force=True)
+def _run_id_for(source: str) -> str:
+    if source == "rx000":
+        return MIRROR_ID
+    return "rx222-follow-%s" % source
 
 
-def _mirror_note(state: dict, text: str) -> None:
-    state.setdefault("log", []).append("%s %s" % (_stamp(), text))
-    state["log"] = state["log"][-40:]
-    _log("rx222-mirror %s" % text)
+def _source_log(config: dict, source: str) -> list:
+    others = [name for name in (config.get("sources") or {}) if name not in (source, "rx000")]
+    picked = []
+    for line in list(config.get("log") or []):
+        text = str(line)
+        if source in text:
+            picked.append(text)
+        elif source == "rx000" and not any(name in text for name in others):
+            picked.append(text)
+    return picked[-12:]
 
 
-def _mirror_public() -> dict:
-    state = _mirror_file()
+def _source_message(source: str, row: dict, pid: int) -> tuple[str, str]:
+    mult_on = bool(row["multiple_on"])
+    tick_on = bool(row["ticks_on"])
+    multiple = int(row["multiple_set"])
+    ticks = int(row["ticks_set"])
+    mult = ("倍数开 %s" % multiple) if mult_on else "倍数关"
+    tick = ("跳数开 %s" % ticks) if tick_on else "跳数关"
+    delay_on = bool(row.get("delay_on", True))
+    delay = int(row.get("delay_set", 1))
+    wait = ("延迟开 %s 秒" % delay) if delay_on else "延迟关"
+    if not pid:
+        return "standby", "跟单进程没在跑。%s 的%s，%s，%s，会在进程运行时按开关生效。" % (source, mult, tick, wait)
+    if source == "rx000" and row["paused"]:
+        return "paused", "已暂停，不再复制 rx000 的新单。已经报出的单不会自动撤。%s。" % tick
+    if source == "rx000":
+        if tick_on:
+            return "running", "正在跟 rx000。%s，%s。单腿被动 %s 跳，价差有利 %s 跳才一起下。" % (mult, tick, ticks, ticks)
+        return "running", "正在跟 rx000。%s。%s，不让跳。" % (mult, tick)
+    base = "正在跟 %s。市价跟单，1 手对 1 手。%s。" % (source, wait)
+    if row["paused"] or tick_on:
+        base += "暂停和跳数已保存（%s）。重新启动跟单后才改。倍数仍是 1 对 1。" % tick
+    elif mult_on:
+        base += "倍数已记下（%s），这一路仍按 1 手对 1 手。" % mult
+    return "running", base
+
+
+def _source_public(source: str) -> dict:
+    config = mirror_lots.load_config()
+    row = config["sources"][source]
     pid = _follower_pid()
-    multiple = state["multiple"]
-    ticks = state["ticks"]
-    if pid and state["paused"]:
-        status = "paused"
-        message = "已暂停，不再复制 rx000 的新单。已经报出的单不会自动撤。跳数 %s。" % ticks
-    elif pid:
-        status = "running"
-        message = "正在跟 rx000。倍数 %s，跳数 %s。单腿被动 %s 跳，价差有利 %s 跳才一起下。" % (multiple, ticks, ticks, ticks)
-    else:
-        status = "standby"
-        message = "跟单进程没在跑。倍数 %s、跳数 %s 会在进程运行时生效。" % (multiple, ticks)
+    status, message = _source_message(source, row, pid)
+    multiple, ticks = mirror_lots.effective(row)
     return {
-        "id": MIRROR_ID,
+        "id": _run_id_for(source),
         "account": "rx222",
         "strategy": "mirror",
+        "source": source,
         "name": "账户跟单策略",
         "status": status,
         "text": "",
@@ -554,11 +582,23 @@ def _mirror_public() -> dict:
         "close_state": "idle",
         "message": message,
         "updated": "",
-        "log": list(state.get("log") or [])[-12:],
+        "log": _source_log(config, source),
         "working": bool(pid),
+        "paused": bool(row["paused"]),
         "multiple": multiple,
+        "multiple_set": int(row["multiple_set"]),
+        "multiple_on": bool(row["multiple_on"]),
         "ticks": ticks,
+        "ticks_set": int(row["ticks_set"]),
+        "ticks_on": bool(row["ticks_on"]),
+        "delay": mirror_lots.delay_seconds(row),
+        "delay_set": int(row["delay_set"]),
+        "delay_on": bool(row["delay_on"]),
     }
+
+
+def _mirror_public() -> dict:
+    return _source_public("rx000")
 
 
 def _fresh(account: str) -> dict:
@@ -578,6 +618,7 @@ def _fresh(account: str) -> dict:
         "message": "已放入运行区，还没有信号",
         "updated": moment,
         "log": ["%s 已放入运行区，还没有信号" % moment],
+        "signal_scale": int(SIGNAL_SCALE.get(account) or 1),
     }
 
 
@@ -624,7 +665,7 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 rows = [_public(run) for run in _runs if not account or run.get("account") == account]
             if not account or account == "rx222":
-                rows.append(_mirror_public())
+                rows.extend(_source_public(name) for name in mirror_lots.load_config()["sources"] if name != "rx000")
             self._send(200, {"ok": True, "runs": rows})
             return
         self._send(404, {"ok": False, "error": "没有这个接口"})
@@ -651,8 +692,9 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) < 3 or parts[0] != "api" or parts[1] != "runs":
             return 404, {"ok": False, "error": "没有这个接口"}
         action = parts[3] if len(parts) > 3 else ""
-        if parts[2] == MIRROR_ID:
-            return self._mirror_action(action, body)
+        source_name = _source_of(parts[2])
+        if source_name:
+            return self._source_action(source_name, action, body)
         run = _find(parts[2])
         if run is None:
             return 404, {"ok": False, "error": "这个运行不存在"}
@@ -681,45 +723,63 @@ class Handler(BaseHTTPRequestHandler):
             return self._remove(run)
         if action == "withdraw":
             return self._withdraw(run)
+        if action == "scale":
+            return self._scale(run, body)
         return 404, {"ok": False, "error": "没有这个操作"}
 
-    def _mirror_action(self, action: str, body: dict) -> tuple[int, dict]:
-        state = _mirror_file()
+
+    def _source_action(self, source: str, action: str, body: dict) -> tuple[int, dict]:
+        if source not in mirror_lots.load_config()["sources"]:
+            return 404, {"ok": False, "error": "没有这个账户"}
+        if source == "rx000" and action in ("resume", "start"):
+            mirror_lots.update_source(source, note="%s rx222 不再跟 rx000" % _stamp(), paused=True)
+            return 400, {"ok": False, "error": "rx222 不再跟 rx000"}
         if action == "multiple":
             try:
-                multiple = int(body.get("multiple"))
+                number = int(body.get("multiple"))
             except (TypeError, ValueError):
                 return 400, {"ok": False, "error": "倍数要是整数"}
-            if multiple < 1 or multiple > mirror_lots.MAX_MULTIPLE:
+            if number < 1 or number > mirror_lots.MAX_MULTIPLE:
                 return 400, {"ok": False, "error": "倍数要在 1 到 %s 之间" % mirror_lots.MAX_MULTIPLE}
-            state["multiple"] = multiple
-            _mirror_note(state, "跟单倍数改为 %s。rx000 下 1 手，本账户下 %s 手" % (multiple, multiple))
-            _write_mirror(state)
-            return 200, {"ok": True, "run": _mirror_public()}
+            mirror_lots.update_source(source, note="%s %s 跟单倍数记为 %s" % (_stamp(), source, number), multiple_set=number)
+            return 200, {"ok": True, "run": _source_public(source)}
         if action == "ticks":
             try:
-                ticks = int(body.get("ticks"))
+                number = int(body.get("ticks"))
             except (TypeError, ValueError):
                 return 400, {"ok": False, "error": "跳数要是整数"}
-            if ticks < 0 or ticks > mirror_lots.MAX_TICKS:
+            if number < 0 or number > mirror_lots.MAX_TICKS:
                 return 400, {"ok": False, "error": "跳数要在 0 到 %s 之间" % mirror_lots.MAX_TICKS}
-            state["ticks"] = ticks
-            _mirror_note(state, "跳数偏好改为 %s。单腿被动 %s 跳，价差有利 %s 跳才一起下" % (ticks, ticks, ticks))
-            _write_mirror(state)
-            return 200, {"ok": True, "run": _mirror_public()}
+            mirror_lots.update_source(source, note="%s %s 跳数偏好记为 %s" % (_stamp(), source, number), ticks_set=number)
+            return 200, {"ok": True, "run": _source_public(source)}
+        if action == "delay":
+            try:
+                number = int(body.get("delay"))
+            except (TypeError, ValueError):
+                return 400, {"ok": False, "error": "延迟要是整数"}
+            if number < 0 or number > mirror_lots.MAX_DELAY:
+                return 400, {"ok": False, "error": "延迟要在 0 到 %s 秒之间" % mirror_lots.MAX_DELAY}
+            mirror_lots.update_source(source, note="%s %s 延迟下单记为 %s 秒" % (_stamp(), source, number), delay_set=number)
+            return 200, {"ok": True, "run": _source_public(source)}
+        if action == "switch":
+            field = str(body.get("field") or "")
+            if field not in ("multiple", "ticks", "delay"):
+                return 400, {"ok": False, "error": "开关只能是倍数、跳数或延迟"}
+            on = bool(body.get("on"))
+            label = {"multiple": "倍数", "ticks": "跳数", "delay": "延迟下单"}.get(field, field)
+            mirror_lots.update_source(
+                source,
+                note="%s %s %s%s" % (_stamp(), source, label, "开" if on else "关"),
+                **{field + "_on": on},
+            )
+            return 200, {"ok": True, "run": _source_public(source)}
         if action == "pause":
-            state["paused"] = True
-            _mirror_note(state, "已暂停，不再复制新单")
-            _write_mirror(state)
-            return 200, {"ok": True, "run": _mirror_public()}
+            mirror_lots.update_source(source, note="%s %s 已暂停" % (_stamp(), source), paused=True)
+            run = _source_public(source)
+            return 200, {"ok": True, "run": run, "message": run["message"]}
         if action in ("resume", "start"):
-            state["paused"] = False
-            if _follower_pid():
-                _mirror_note(state, "已继续复制 rx000")
-            else:
-                _mirror_note(state, "倍数保持 %s。跟单进程没在跑，这里不会把它拉起来" % state["multiple"])
-            _write_mirror(state)
-            run = _mirror_public()
+            mirror_lots.update_source(source, note="%s %s 已继续" % (_stamp(), source), paused=False)
+            run = _source_public(source)
             return 200, {"ok": True, "run": run, "message": run["message"]}
         if action == "remove":
             return 400, {"ok": False, "error": "账户跟单不能从运行区移除"}
@@ -730,6 +790,16 @@ class Handler(BaseHTTPRequestHandler):
         strategy = str(body.get("strategy") or "")
         if account not in CONFIGS:
             return 400, {"ok": False, "error": "账户只能是 rx000 或 rx222"}
+        if strategy == "mirror":
+            if account != "rx222":
+                return 400, {"ok": False, "error": "只有 rx222 跟别的账户"}
+            source = mirror_lots.account_name(body.get("source"))
+            if not source or source in ("rx000", "rx222"):
+                return 400, {"ok": False, "error": "这个账户不能跟"}
+            existed = source in mirror_lots.load_config(force=True)["sources"]
+            note = "" if existed else "%s 开始跟 %s" % (_stamp(), source)
+            mirror_lots.add_source(source, note=note)
+            return 200, {"ok": True, "already": existed, "run": _source_public(source)}
         if strategy != "follow":
             return 400, {"ok": False, "error": "目前只能运行跟单策略"}
         existing = _find("%s-follow" % account)
@@ -739,6 +809,18 @@ class Handler(BaseHTTPRequestHandler):
         _runs.append(run)
         _save()
         return 200, {"ok": True, "already": False, "run": _public(run)}
+
+    def _scale(self, run: dict, body: dict) -> tuple[int, dict]:
+        try:
+            number = int(body.get("scale"))
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "倍数要是整数"}
+        if number < 1 or number > mirror_lots.MAX_MULTIPLE:
+            return 400, {"ok": False, "error": "倍数要在 1 到 %s 之间" % mirror_lots.MAX_MULTIPLE}
+        run["signal_scale"] = number
+        _note(run, "跟单倍数记为 %s。信号 1 手，本账户下 %s 手。已经收下的这组单不改手数。" % (number, number))
+        _save()
+        return 200, {"ok": True, "run": _public(run)}
 
     def _signal(self, run: dict, body: dict) -> tuple[int, dict]:
         worker = run.get("worker") or {}
@@ -754,12 +836,12 @@ class Handler(BaseHTTPRequestHandler):
             _discard_files(run["id"])
             run["worker"] = None
         chosen = parsed["chosen"]
-        scale = int(SIGNAL_SCALE.get(run.get("account")) or 1)
-        if scale != 1:
-            try:
-                chosen = rules.scale_lots(chosen, scale)
-            except ValueError as exc:
-                return 400, {"ok": False, "error": str(exc)}
+        scale = _signal_scale(run)
+        try:
+            chosen = rules.scale_lots(chosen, scale)
+        except ValueError as exc:
+            return 400, {"ok": False, "error": str(exc)}
+        chosen["scale"] = scale
         run["text"] = text
         run["signal"] = chosen
         run["status"] = "running"
