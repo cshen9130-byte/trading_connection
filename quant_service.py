@@ -547,15 +547,21 @@ def _source_message(source: str, row: dict, pid: int) -> tuple[str, str]:
     delay_on = bool(row.get("delay_on", True))
     delay = int(row.get("delay_set", 1))
     wait = ("延迟开 %s 秒" % delay) if delay_on else "延迟关"
+    if not bool(row.get("sp_on", True)):
+        sp_text = "不跟SP"
+    elif bool(row.get("sp_delay_on", False)):
+        sp_text = "SP延迟 %s 秒" % int(row.get("sp_delay_set", 1))
+    else:
+        sp_text = "SP不延迟"
     if not pid:
-        return "standby", "跟单进程没在跑。%s 的%s，%s，%s，会在进程运行时按开关生效。" % (source, mult, tick, wait)
+        return "standby", "跟单进程没在跑。%s 的%s，%s，%s，%s，会在进程运行时按开关生效。" % (source, mult, tick, wait, sp_text)
     if source == "rx000" and row["paused"]:
         return "paused", "已暂停，不再复制 rx000 的新单。已经报出的单不会自动撤。%s。" % tick
     if source == "rx000":
         if tick_on:
             return "running", "正在跟 rx000。%s，%s。单腿被动 %s 跳，价差有利 %s 跳才一起下。" % (mult, tick, ticks, ticks)
         return "running", "正在跟 rx000。%s。%s，不让跳。" % (mult, tick)
-    base = "正在跟 %s。市价跟单，1 手对 1 手。%s。" % (source, wait)
+    base = "正在跟 %s。市价跟单，1 手对 1 手。%s。%s。" % (source, wait, sp_text)
     if row["paused"] or tick_on:
         base += "暂停和跳数已保存（%s）。重新启动跟单后才改。倍数仍是 1 对 1。" % tick
     elif mult_on:
@@ -594,6 +600,10 @@ def _source_public(source: str) -> dict:
         "delay": mirror_lots.delay_seconds(row),
         "delay_set": int(row["delay_set"]),
         "delay_on": bool(row["delay_on"]),
+        "sp_on": bool(row.get("sp_on", True)),
+        "sp_delay": mirror_lots.sp_delay_seconds(row),
+        "sp_delay_set": int(row.get("sp_delay_set", 1)),
+        "sp_delay_on": bool(row.get("sp_delay_on", False)),
     }
 
 
@@ -759,14 +769,17 @@ class Handler(BaseHTTPRequestHandler):
                 return 400, {"ok": False, "error": "延迟要是整数"}
             if number < 0 or number > mirror_lots.MAX_DELAY:
                 return 400, {"ok": False, "error": "延迟要在 0 到 %s 秒之间" % mirror_lots.MAX_DELAY}
-            mirror_lots.update_source(source, note="%s %s 延迟下单记为 %s 秒" % (_stamp(), source, number), delay_set=number)
+            if str(body.get("kind") or "") == "sp":
+                mirror_lots.update_source(source, note="%s %s SP延迟记为 %s 秒" % (_stamp(), source, number), sp_delay_set=number)
+            else:
+                mirror_lots.update_source(source, note="%s %s 延迟下单记为 %s 秒" % (_stamp(), source, number), delay_set=number)
             return 200, {"ok": True, "run": _source_public(source)}
         if action == "switch":
             field = str(body.get("field") or "")
-            if field not in ("multiple", "ticks", "delay"):
-                return 400, {"ok": False, "error": "开关只能是倍数、跳数或延迟"}
+            if field not in ("multiple", "ticks", "delay", "sp", "sp_delay"):
+                return 400, {"ok": False, "error": "开关只能是倍数、跳数、延迟或SP"}
             on = bool(body.get("on"))
-            label = {"multiple": "倍数", "ticks": "跳数", "delay": "延迟下单"}.get(field, field)
+            label = {"multiple": "倍数", "ticks": "跳数", "delay": "延迟下单", "sp": "跟SP单", "sp_delay": "SP延迟"}.get(field, field)
             mirror_lots.update_source(
                 source,
                 note="%s %s %s%s" % (_stamp(), source, label, "开" if on else "关"),

@@ -1,0 +1,11 @@
+date,chosen_rule,train_exact,train_n,pred_long,pred_short,actual_long,actual_short,exact,long_hit,unordered
+2026-12-02,mom_rich_20,1,6,NI,CU,AL,PB,False,False,False
+2026-12-03,mom_rich_20,1,7,NI,CU,ZN,PB,False,False,False
+2026-12-04,mom_rich_20,1,8,NI,AL,NI,SN,False,True,False
+2026-12-07,mom_rich_20,1,9,ZN,SN,SN,ZN,False,False,True
+2026-12-08,rev_settle_1,1,10,SN,CU,SN,ZN,False,True,False
+2026-12-09,rev_settle_1,1,11,AL,SN,PB,ZN,False,False,False
+2026-12-10,rev_settle_1,1,12,NI,SN,PB,CU,False,False,False
+2026-12-11,mom_pairz_20,1,13,PB,AL,PB,CU,False,True,False
+2026-12-14,persist,2,13,PB,CU,NI,CU,False,False,False
+2026-12-15,persist,2,14,NI,CU,NI,CU,True,True,True

@@ -100,6 +100,13 @@ def delay_seconds(row: dict) -> int:
     return clamp_delay(row.get("delay_set", DEFAULT_DELAY))
 
 
+def sp_delay_seconds(row: dict) -> int:
+    """Wait before copying a spread. Off means the spread goes out on the same read."""
+    if not isinstance(row, dict) or not row.get("sp_delay_on", False):
+        return 0
+    return clamp_delay(row.get("sp_delay_set", DEFAULT_DELAY))
+
+
 def _blank(source: str) -> dict:
     """rx000 copies with both switches on. rx388, rx391, and rx313 are market, one for one."""
     if source == "rx000":
@@ -110,6 +117,9 @@ def _blank(source: str) -> dict:
             "ticks_set": DEFAULT_TICKS,
             "delay_on": True,
             "delay_set": DEFAULT_DELAY,
+            "sp_on": True,
+            "sp_delay_on": False,
+            "sp_delay_set": DEFAULT_DELAY,
             "paused": False,
         }
     return {
@@ -119,6 +129,9 @@ def _blank(source: str) -> dict:
         "ticks_set": DEFAULT_TICKS,
         "delay_on": True,
         "delay_set": DEFAULT_DELAY,
+        "sp_on": True,
+        "sp_delay_on": False,
+        "sp_delay_set": DEFAULT_DELAY,
         "paused": False,
     }
 
@@ -149,6 +162,9 @@ def _row(source: str, raw, legacy: dict | None) -> dict:
         "ticks_set": clamp_ticks(raw.get("ticks_set", raw.get("ticks", blank["ticks_set"]))) if has_ticks or source == "rx000" else blank["ticks_set"],
         "delay_on": _flag(raw, "delay_on", blank["delay_on"]),
         "delay_set": clamp_delay(raw.get("delay_set", raw.get("delay", blank["delay_set"]))),
+        "sp_on": _flag(raw, "sp_on", blank["sp_on"]),
+        "sp_delay_on": _flag(raw, "sp_delay_on", blank["sp_delay_on"]),
+        "sp_delay_set": clamp_delay(raw.get("sp_delay_set", blank["sp_delay_set"])),
         "paused": _flag(raw, "paused", blank["paused"]),
     }
 
@@ -230,7 +246,7 @@ def update_source(source: str, note: str = "", **fields) -> dict:
         raise ValueError(source or "bad account")
     config = load_config(force=True)
     raw = dict(config["sources"].get(source) or _blank(source))
-    for key in ("multiple_on", "multiple_set", "ticks_on", "ticks_set", "delay_on", "delay_set", "paused"):
+    for key in ("multiple_on", "multiple_set", "ticks_on", "ticks_set", "delay_on", "delay_set", "sp_on", "sp_delay_on", "sp_delay_set", "paused"):
         if key in fields:
             raw[key] = fields[key]
     config["sources"][source] = _row(source, raw, None)

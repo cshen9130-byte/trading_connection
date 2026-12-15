@@ -49,7 +49,12 @@ def test_extra_account_is_kept():
     assert saved["sources"]["rx500"]["multiple_on"] is False
     assert saved["sources"]["rx500"]["delay_on"] is True
     assert saved["sources"]["rx500"]["delay_set"] == 1
+    assert saved["sources"]["rx500"]["sp_on"] is True
+    assert saved["sources"]["rx500"]["sp_delay_on"] is False
     assert lots.delay_seconds(saved["sources"]["rx388"]) == 1
+    assert lots.sp_delay_seconds(saved["sources"]["rx388"]) == 0
+    assert lots.sp_delay_seconds({"sp_delay_on": True, "sp_delay_set": 2}) == 2
+    assert lots.sp_delay_seconds({"sp_delay_on": False, "sp_delay_set": 4}) == 0
     assert lots.delay_seconds({"delay_on": False, "delay_set": 4}) == 0
     assert lots.clamp_delay(99) == lots.MAX_DELAY
     assert lots.clamp_delay("x") == lots.DEFAULT_DELAY

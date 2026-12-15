@@ -1,0 +1,2 @@
+date,long,long_lots,short,short_lots,long_entry,long_mark,short_entry,short_mark,asof,status,gross,fee,slippage,net,notional,margin,ret_on_notional,ret_on_margin
+2026-12-15,NI,9,CU,2,115420.0,115090.0,90800.0,89380.0,2026-12-15 10:50:00,open,11230.0,192.87639000000001,380.0,10657.12361,1946780.0,224533.59999999998,0.005474231094422586,0.04746338013553429

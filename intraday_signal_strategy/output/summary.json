@@ -1,0 +1,1667 @@
+{
+  "generated": "2026-12-15T10:57:39",
+  "signals": [
+    {
+      "date": "2026-11-24",
+      "long": "ZN",
+      "long_lots": 8,
+      "short": "PB",
+      "short_lots": 13,
+      "open_at": "2026-11-23 21:00:00",
+      "close_at": "2026-11-24 14:55:00",
+      "copies": 2,
+      "long_prev_close": 23755.0,
+      "long_notional": 950200.0,
+      "short_prev_close": 15415.0,
+      "short_notional": 1001975.0
+    },
+    {
+      "date": "2026-11-25",
+      "long": "AL",
+      "long_lots": 9,
+      "short": "NI",
+      "short_lots": 9,
+      "open_at": "2026-11-24 21:00:00",
+      "close_at": "2026-11-25 14:55:00",
+      "copies": 2,
+      "long_prev_close": 21390.0,
+      "long_notional": 962550.0,
+      "short_prev_close": 116830.0,
+      "short_notional": 1051470.0
+    },
+    {
+      "date": "2026-11-26",
+      "long": "ZN",
+      "long_lots": 9,
+      "short": "SN",
+      "short_lots": 3,
+      "open_at": "2026-11-25 21:00:00",
+      "close_at": "2026-11-26 14:55:00",
+      "copies": 2,
+      "long_prev_close": 23195.0,
+      "long_notional": 1043775.0,
+      "short_prev_close": 288990.0,
+      "short_notional": 866970.0
+    },
+    {
+      "date": "2026-11-27",
+      "long": "CU",
+      "long_lots": 2,
+      "short": "ZN",
+      "short_lots": 9,
+      "open_at": "2026-11-26 21:00:00",
+      "close_at": "2026-11-27 14:55:00",
+      "copies": 2,
+      "long_prev_close": 89300.0,
+      "long_notional": 893000.0,
+      "short_prev_close": 23490.0,
+      "short_notional": 1057050.0
+    },
+    {
+      "date": "2026-11-30",
+      "long": "ZN",
+      "long_lots": 8,
+      "short": "NI",
+      "short_lots": 8,
+      "open_at": "2026-11-27 21:00:00",
+      "close_at": "2026-11-30 14:55:00",
+      "copies": 2,
+      "long_prev_close": 24190.0,
+      "long_notional": 967600.0,
+      "short_prev_close": 119550.0,
+      "short_notional": 956400.0
+    },
+    {
+      "date": "2026-12-01",
+      "long": "SN",
+      "long_lots": 3,
+      "short": "PB",
+      "short_lots": 13,
+      "open_at": "2026-11-30 21:00:00",
+      "close_at": "2026-12-01 14:55:00",
+      "copies": 2,
+      "long_prev_close": 313360.0,
+      "long_notional": 940080.0,
+      "short_prev_close": 15470.0,
+      "short_notional": 1005550.0
+    },
+    {
+      "date": "2026-12-02",
+      "long": "AL",
+      "long_lots": 9,
+      "short": "PB",
+      "short_lots": 13,
+      "open_at": "2026-12-01 21:00:00",
+      "close_at": "2026-12-02 14:55:00",
+      "copies": 2,
+      "long_prev_close": 21220.0,
+      "long_notional": 954900.0,
+      "short_prev_close": 15410.0,
+      "short_notional": 1001650.0
+    },
+    {
+      "date": "2026-12-03",
+      "long": "ZN",
+      "long_lots": 8,
+      "short": "PB",
+      "short_lots": 13,
+      "open_at": "2026-12-02 21:00:00",
+      "close_at": "2026-12-03 14:55:00",
+      "copies": 2,
+      "long_prev_close": 24230.0,
+      "long_notional": 969200.0,
+      "short_prev_close": 15435.0,
+      "short_notional": 1003275.0
+    },
+    {
+      "date": "2026-12-04",
+      "long": "NI",
+      "long_lots": 8,
+      "short": "SN",
+      "short_lots": 3,
+      "open_at": "2026-12-03 21:00:00",
+      "close_at": "2026-12-04 14:55:00",
+      "copies": 2,
+      "long_prev_close": 120120.0,
+      "long_notional": 960960.0,
+      "short_prev_close": 325240.0,
+      "short_notional": 975720.0
+    },
+    {
+      "date": "2026-12-07",
+      "long": "SN",
+      "long_lots": 3,
+      "short": "ZN",
+      "short_lots": 8,
+      "open_at": "2026-12-04 21:00:00",
+      "close_at": "2026-12-07 14:55:00",
+      "copies": 1,
+      "long_prev_close": 304960.0,
+      "long_notional": 914880.0,
+      "short_prev_close": 23755.0,
+      "short_notional": 950200.0
+    },
+    {
+      "date": "2026-12-08",
+      "long": "SN",
+      "long_lots": 3,
+      "short": "ZN",
+      "short_lots": 8,
+      "open_at": "2026-12-07 21:00:00",
+      "close_at": "2026-12-08 14:55:00",
+      "copies": 2,
+      "long_prev_close": 313010.0,
+      "long_notional": 939030.0,
+      "short_prev_close": 23780.0,
+      "short_notional": 951200.0
+    },
+    {
+      "date": "2026-12-09",
+      "long": "PB",
+      "long_lots": 13,
+      "short": "ZN",
+      "short_lots": 8,
+      "open_at": "2026-12-08 21:00:00",
+      "close_at": "2026-12-09 14:55:00",
+      "copies": 2,
+      "long_prev_close": 15390.0,
+      "long_notional": 1000350.0,
+      "short_prev_close": 23780.0,
+      "short_notional": 951200.0
+    },
+    {
+      "date": "2026-12-10",
+      "long": "PB",
+      "long_lots": 13,
+      "short": "CU",
+      "short_lots": 2,
+      "open_at": "2026-12-09 21:00:00",
+      "close_at": "2026-12-10 14:55:00",
+      "copies": 2,
+      "long_prev_close": 15380.0,
+      "long_notional": 999700.0,
+      "short_prev_close": 93750.0,
+      "short_notional": 937500.0
+    },
+    {
+      "date": "2026-12-11",
+      "long": "PB",
+      "long_lots": 13,
+      "short": "CU",
+      "short_lots": 2,
+      "open_at": "2026-12-10 21:00:00",
+      "close_at": "2026-12-11 14:55:00",
+      "copies": 2,
+      "long_prev_close": 15555.0,
+      "long_notional": 1011075.0,
+      "short_prev_close": 93950.0,
+      "short_notional": 939500.0
+    },
+    {
+      "date": "2026-12-14",
+      "long": "NI",
+      "long_lots": 9,
+      "short": "CU",
+      "short_lots": 2,
+      "open_at": "2026-12-11 21:00:00",
+      "close_at": "2026-12-14 14:55:00",
+      "copies": 2,
+      "long_prev_close": 116030.0,
+      "long_notional": 1044270.0,
+      "short_prev_close": 92180.0,
+      "short_notional": 921800.0
+    },
+    {
+      "date": "2026-12-15",
+      "long": "NI",
+      "long_lots": 9,
+      "short": "CU",
+      "short_lots": 2,
+      "open_at": "2026-12-14 21:00:00",
+      "close_at": "2026-12-15 14:55:00",
+      "copies": 1,
+      "long_prev_close": 115700.0,
+      "long_notional": 1041300.0,
+      "short_prev_close": 91020.0,
+      "short_notional": 910200.0
+    }
+  ],
+  "closed_stats": {
+    "n": 15,
+    "gross": 211280.0,
+    "fee": 1498.6907999999999,
+    "slippage": 10530.0,
+    "net": 199251.3092,
+    "win_rate": 0.8666666666666667,
+    "avg_net": 13283.420613333332,
+    "median_net": 10826.494325,
+    "profit_factor": 16.614708819567664,
+    "max_drawdown": -11092.31595,
+    "sharpe": 14.693253399664965,
+    "avg_ret_on_margin": 0.05748521307525033,
+    "avg_notional": 1941222.3333333333,
+    "avg_margin": 225447.85666666663
+  },
+  "closed": [
+    {
+      "date": "2026-11-24",
+      "long": "ZN",
+      "long_lots": 8,
+      "short": "PB",
+      "short_lots": 13,
+      "long_entry": 23695.0,
+      "long_exit": 23895.0,
+      "short_entry": 15330.0,
+      "short_exit": 15355.0,
+      "gross_at_night_print": null,
+      "gross": 6375.0,
+      "fee": 67.966125,
+      "slippage": 1050.0,
+      "net": 5257.033875,
+      "notional": 1944250.0,
+      "margin": 213867.5,
+      "ret_on_notional": 0.0027038878102095924,
+      "ret_on_margin": 0.024580798274632658,
+      "status": "closed"
+    },
+    {
+      "date": "2026-11-25",
+      "long": "AL",
+      "long_lots": 9,
+      "short": "NI",
+      "short_lots": 9,
+      "long_entry": 21200.0,
+      "long_exit": 20600.0,
+      "short_entry": 116200.0,
+      "short_exit": 114350.0,
+      "gross_at_night_print": null,
+      "gross": -10350.0,
+      "fee": 112.31594999999999,
+      "slippage": 630.0,
+      "net": -11092.31595,
+      "notional": 1999800.0,
+      "margin": 230436.0,
+      "ret_on_notional": -0.0055467126462646265,
+      "ret_on_margin": -0.04813621113888455,
+      "status": "closed"
+    },
+    {
+      "date": "2026-11-26",
+      "long": "ZN",
+      "long_lots": 9,
+      "short": "SN",
+      "short_lots": 3,
+      "long_entry": 23190.0,
+      "long_exit": 23490.0,
+      "short_entry": 288280.0,
+      "short_exit": 290600.0,
+      "gross_at_night_print": null,
+      "gross": 6540.0,
+      "fee": 48.98723999999999,
+      "slippage": 510.0,
+      "net": 5981.01276,
+      "notional": 1908390.0,
+      "margin": 235868.1,
+      "ret_on_notional": 0.0031340620942260228,
+      "ret_on_margin": 0.025357446640728438,
+      "status": "closed"
+    },
+    {
+      "date": "2026-11-27",
+      "long": "CU",
+      "long_lots": 2,
+      "short": "ZN",
+      "short_lots": 9,
+      "long_entry": 89900.0,
+      "long_exit": 93660.0,
+      "short_entry": 23900.0,
+      "short_exit": 24190.0,
+      "gross_at_night_print": null,
+      "gross": 24550.0,
+      "fee": 169.73965,
+      "slippage": 650.0,
+      "net": 23730.26035,
+      "notional": 1974500.0,
+      "margin": 217195.0,
+      "ret_on_notional": 0.012018364320081033,
+      "ret_on_margin": 0.10925785745528212,
+      "status": "closed"
+    },
+    {
+      "date": "2026-11-30",
+      "long": "ZN",
+      "long_lots": 8,
+      "short": "NI",
+      "short_lots": 8,
+      "long_entry": 23990.0,
+      "long_exit": 24040.0,
+      "short_entry": 119550.0,
+      "short_exit": 118920.0,
+      "gross_at_night_print": null,
+      "gross": 7040.0,
+      "fee": 76.06895999999999,
+      "slippage": 560.0,
+      "net": 6403.93104,
+      "notional": 1916000.0,
+      "margin": 220324.0,
+      "ret_on_notional": 0.0033423439665970773,
+      "ret_on_margin": 0.029065971206042013,
+      "status": "closed"
+    },
+    {
+      "date": "2026-12-01",
+      "long": "SN",
+      "long_lots": 3,
+      "short": "PB",
+      "short_lots": 13,
+      "long_entry": 309970.0,
+      "long_exit": 315050.0,
+      "short_entry": 15400.0,
+      "short_exit": 15410.0,
+      "gross_at_night_print": 15250.0,
+      "gross": 14590.0,
+      "fee": 62.10771,
+      "slippage": 710.0,
+      "net": 13817.89229,
+      "notional": 1930910.0,
+      "margin": 240297.40000000002,
+      "ret_on_notional": 0.007156155538062365,
+      "ret_on_margin": 0.057503295041893915,
+      "status": "closed"
+    },
+    {
+      "date": "2026-12-02",
+      "long": "AL",
+      "long_lots": 9,
+      "short": "PB",
+      "short_lots": 13,
+      "long_entry": 21290.0,
+      "long_exit": 21485.0,
+      "short_entry": 15485.0,
+      "short_exit": 15435.0,
+      "gross_at_night_print": 11150.0,
+      "gross": 12025.0,
+      "fee": 98.505675,
+      "slippage": 1100.0,
+      "net": 10826.494325,
+      "notional": 1964575.0,
+      "margin": 216103.25,
+      "ret_on_notional": 0.005510858239059339,
+      "ret_on_margin": 0.0500987112641758,
+      "status": "closed"
+    },
+    {
+      "date": "2026-12-03",
+      "long": "ZN",
+      "long_lots": 8,
+      "short": "PB",
+      "short_lots": 13,
+      "long_entry": 24230.0,
+      "long_exit": 24060.0,
+      "short_entry": 15455.0,
+      "short_exit": 15315.0,
+      "gross_at_night_print": 3500.0,
+      "gross": 2300.0,
+      "fee": 68.32464999999999,
+      "slippage": 1050.0,
+      "net": 1181.67535,
+      "notional": 1973775.0,
+      "margin": 217115.25,
+      "ret_on_notional": 0.0005986879710199997,
+      "ret_on_margin": 0.005442617918363634,
+      "status": "closed"
+    },
+    {
+      "date": "2026-12-04",
+      "long": "NI",
+      "long_lots": 8,
+      "short": "SN",
+      "short_lots": 3,
+      "long_entry": 119430.0,
+      "long_exit": 117380.0,
+      "short_entry": 325100.0,
+      "short_exit": 304960.0,
+      "gross_at_night_print": 43280.0,
+      "gross": 44020.0,
+      "fee": 70.00466,
+      "slippage": 220.0,
+      "net": 43729.99534,
+      "notional": 1930740.0,
+      "margin": 251194.8,
+      "ret_on_notional": 0.022649344468960088,
+      "ret_on_margin": 0.17408798008557502,
+      "status": "closed"
+    },
+    {
+      "date": "2026-12-07",
+      "long": "SN",
+      "long_lots": 3,
+      "short": "ZN",
+      "short_lots": 8,
+      "long_entry": 307500.0,
+      "long_exit": 313010.0,
+      "short_entry": 23900.0,
+      "short_exit": 23780.0,
+      "gross_at_night_print": 21170.0,
+      "gross": 21330.0,
+      "fee": 45.90873,
+      "slippage": 460.0,
+      "net": 20824.09127,
+      "notional": 1878500.0,
+      "margin": 234310.0,
+      "ret_on_notional": 0.011085489097684323,
+      "ret_on_margin": 0.0888741038367974,
+      "status": "closed"
+    },
+    {
+      "date": "2026-12-08",
+      "long": "SN",
+      "long_lots": 3,
+      "short": "ZN",
+      "short_lots": 8,
+      "long_entry": 310790.0,
+      "long_exit": 324410.0,
+      "short_entry": 23715.0,
+      "short_exit": 23780.0,
+      "gross_at_night_print": 38660.0,
+      "gross": 38260.0,
+      "fee": 45.94539999999999,
+      "slippage": 460.0,
+      "net": 37754.0546,
+      "notional": 1880970.0,
+      "margin": 234877.80000000002,
+      "ret_on_notional": 0.020071587850949247,
+      "ret_on_margin": 0.1607391358399985,
+      "status": "closed"
+    },
+    {
+      "date": "2026-12-09",
+      "long": "PB",
+      "long_lots": 13,
+      "short": "ZN",
+      "short_lots": 8,
+      "long_entry": 15410.0,
+      "long_exit": 15380.0,
+      "short_entry": 23705.0,
+      "short_exit": 23670.0,
+      "gross_at_night_print": -25.0,
+      "gross": -550.0,
+      "fee": 68.17235,
+      "slippage": 1050.0,
+      "net": -1668.17235,
+      "notional": 1949850.0,
+      "margin": 214483.5,
+      "ret_on_notional": -0.0008555388106777444,
+      "ret_on_margin": -0.007777625551615859,
+      "status": "closed"
+    },
+    {
+      "date": "2026-12-10",
+      "long": "PB",
+      "long_lots": 13,
+      "short": "CU",
+      "short_lots": 2,
+      "long_entry": 15415.0,
+      "long_exit": 15555.0,
+      "short_entry": 94090.0,
+      "short_exit": 93950.0,
+      "gross_at_night_print": 10925.0,
+      "gross": 10500.0,
+      "fee": 185.13745,
+      "slippage": 850.0,
+      "net": 9464.86255,
+      "notional": 1942875.0,
+      "margin": 213716.25,
+      "ret_on_notional": 0.004871575654635527,
+      "ret_on_margin": 0.04428705140577752,
+      "status": "closed"
+    },
+    {
+      "date": "2026-12-11",
+      "long": "PB",
+      "long_lots": 13,
+      "short": "CU",
+      "short_lots": 2,
+      "long_entry": 15640.0,
+      "long_exit": 15550.0,
+      "short_entry": 94200.0,
+      "short_exit": 92180.0,
+      "gross_at_night_print": 15875.0,
+      "gross": 14350.0,
+      "fee": 184.00515000000001,
+      "slippage": 850.0,
+      "net": 13315.99485,
+      "notional": 1958600.0,
+      "margin": 215446.0,
+      "ret_on_notional": 0.006798731160012253,
+      "ret_on_margin": 0.061806646909202304,
+      "status": "closed"
+    },
+    {
+      "date": "2026-12-14",
+      "long": "NI",
+      "long_lots": 9,
+      "short": "CU",
+      "short_lots": 2,
+      "long_entry": 115300.0,
+      "long_exit": 115700.0,
+      "short_entry": 92690.0,
+      "short_exit": 91020.0,
+      "gross_at_night_print": 20110.0,
+      "gross": 20300.0,
+      "fee": 195.5011,
+      "slippage": 380.0,
+      "net": 19724.4989,
+      "notional": 1964600.0,
+      "margin": 226483.0,
+      "ret_on_notional": 0.01003995668329431,
+      "ret_on_margin": 0.08709041694078584,
+      "status": "closed"
+    }
+  ],
+  "live": {
+    "date": "2026-12-15",
+    "long": "NI",
+    "long_lots": 9,
+    "short": "CU",
+    "short_lots": 2,
+    "long_entry": 115420.0,
+    "long_mark": 115090.0,
+    "short_entry": 90800.0,
+    "short_mark": 89380.0,
+    "asof": "2026-12-15 10:50:00",
+    "status": "open",
+    "gross": 11230.0,
+    "fee": 192.87639000000001,
+    "slippage": 380.0,
+    "net": 10657.12361,
+    "notional": 1946780.0,
+    "margin": 224533.59999999998,
+    "ret_on_notional": 0.005474231094422586,
+    "ret_on_margin": 0.04746338013553429
+  },
+  "lots": {
+    "field": "close",
+    "target": 1000000,
+    "hits": 32,
+    "n": 32,
+    "mode_lots": {
+      "CU": 2,
+      "AL": 9,
+      "ZN": 8,
+      "PB": 13,
+      "NI": 9,
+      "SN": 3
+    },
+    "mode_hits": 28,
+    "notional_median": 961755.0,
+    "notional_min": 866970.0,
+    "notional_max": 1057050.0
+  },
+  "proxy": {
+    "n": 60,
+    "median_abs_ticks": 2.0,
+    "max_abs_ticks": 30.0
+  },
+  "night_gap": 2770.0,
+  "direction": [
+    {
+      "feature": "cc_1",
+      "long_had_lower_score": 4,
+      "long_had_higher_score": 12,
+      "ties": 0,
+      "reversal_rate": 0.25,
+      "n": 16
+    },
+    {
+      "feature": "oc_1",
+      "long_had_lower_score": 5,
+      "long_had_higher_score": 11,
+      "ties": 0,
+      "reversal_rate": 0.3125,
+      "n": 16
+    },
+    {
+      "feature": "settle_1",
+      "long_had_lower_score": 7,
+      "long_had_higher_score": 9,
+      "ties": 0,
+      "reversal_rate": 0.4375,
+      "n": 16
+    },
+    {
+      "feature": "cc_5",
+      "long_had_lower_score": 10,
+      "long_had_higher_score": 6,
+      "ties": 0,
+      "reversal_rate": 0.625,
+      "n": 16
+    },
+    {
+      "feature": "cc_10",
+      "long_had_lower_score": 13,
+      "long_had_higher_score": 3,
+      "ties": 0,
+      "reversal_rate": 0.8125,
+      "n": 16
+    },
+    {
+      "feature": "rich_20",
+      "long_had_lower_score": 7,
+      "long_had_higher_score": 9,
+      "ties": 0,
+      "reversal_rate": 0.4375,
+      "n": 16
+    },
+    {
+      "feature": "on_1",
+      "long_had_lower_score": 7,
+      "long_had_higher_score": 8,
+      "ties": 1,
+      "reversal_rate": 0.4666666666666667,
+      "n": 15
+    }
+  ],
+  "rank_means": {
+    "cc_1": {
+      "long": 3.1875,
+      "short": 4.25
+    },
+    "cc_10": {
+      "long": 3.75,
+      "short": 2.75
+    },
+    "cc_5": {
+      "long": 3.4375,
+      "short": 3.0625
+    },
+    "oc_1": {
+      "long": 3.375,
+      "short": 4.0625
+    },
+    "rich_20": {
+      "long": 3.0625,
+      "short": 2.75
+    },
+    "settle_1": {
+      "long": 3.75,
+      "short": 3.8125
+    }
+  },
+  "precommitted": [
+    {
+      "n": 15,
+      "exact": 3,
+      "exact_rate": 0.2,
+      "exact_p": 0.012473336638405302,
+      "long": 4,
+      "long_rate": 0.26666666666666666,
+      "long_p": 0.23151921721652632,
+      "short": 7,
+      "short_rate": 0.4666666666666667,
+      "unordered": 3,
+      "unordered_rate": 0.2,
+      "unordered_p": 0.07377504449740979,
+      "rule": "persist",
+      "family": "precommitted",
+      "kind": "path"
+    },
+    {
+      "n": 15,
+      "exact": 3,
+      "exact_rate": 0.2,
+      "exact_p": 0.012473336638405302,
+      "long": 3,
+      "long_rate": 0.2,
+      "long_p": 0.4677751335452295,
+      "short": 7,
+      "short_rate": 0.4666666666666667,
+      "unordered": 3,
+      "unordered_rate": 0.2,
+      "unordered_p": 0.07377504449740979,
+      "rule": "stick_if_win",
+      "family": "precommitted",
+      "kind": "path"
+    },
+    {
+      "n": 16,
+      "exact": 1,
+      "exact_rate": 0.0625,
+      "exact_p": 0.4186630993790506,
+      "long": 6,
+      "long_rate": 0.375,
+      "long_p": 0.03778936582698976,
+      "short": 1,
+      "short_rate": 0.0625,
+      "unordered": 1,
+      "unordered_rate": 0.0625,
+      "unordered_p": 0.6684199246054654,
+      "rule": "mom_pairz_20",
+      "family": "precommitted",
+      "kind": "pairz"
+    },
+    {
+      "n": 16,
+      "exact": 1,
+      "exact_rate": 0.0625,
+      "exact_p": 0.4186630993790506,
+      "long": 4,
+      "long_rate": 0.25,
+      "long_p": 0.2708952032713102,
+      "short": 1,
+      "short_rate": 0.0625,
+      "unordered": 2,
+      "unordered_rate": 0.125,
+      "unordered_p": 0.28947126701171166,
+      "rule": "mom_rich_20",
+      "family": "precommitted",
+      "kind": "score"
+    },
+    {
+      "n": 16,
+      "exact": 1,
+      "exact_rate": 0.0625,
+      "exact_p": 0.4186630993790506,
+      "long": 4,
+      "long_rate": 0.25,
+      "long_p": 0.2708952032713102,
+      "short": 1,
+      "short_rate": 0.0625,
+      "unordered": 1,
+      "unordered_rate": 0.0625,
+      "unordered_p": 0.6684199246054654,
+      "rule": "rev_settle_1",
+      "family": "precommitted",
+      "kind": "score"
+    },
+    {
+      "n": 16,
+      "exact": 1,
+      "exact_rate": 0.0625,
+      "exact_p": 0.4186630993790506,
+      "long": 1,
+      "long_rate": 0.0625,
+      "long_p": 0.9459121070676046,
+      "short": 2,
+      "short_rate": 0.125,
+      "unordered": 2,
+      "unordered_rate": 0.125,
+      "unordered_p": 0.28947126701171166,
+      "rule": "rev_rich_20",
+      "family": "precommitted",
+      "kind": "score"
+    },
+    {
+      "n": 16,
+      "exact": 0,
+      "exact_rate": 0.0,
+      "exact_p": 1.0,
+      "long": 3,
+      "long_rate": 0.1875,
+      "long_p": 0.5132089636084417,
+      "short": 3,
+      "short_rate": 0.1875,
+      "unordered": 0,
+      "unordered_rate": 0.0,
+      "unordered_p": 1.0,
+      "rule": "mom_cc_1",
+      "family": "precommitted",
+      "kind": "score"
+    },
+    {
+      "n": 16,
+      "exact": 0,
+      "exact_rate": 0.0,
+      "exact_p": 1.0,
+      "long": 3,
+      "long_rate": 0.1875,
+      "long_p": 0.5132089636084417,
+      "short": 2,
+      "short_rate": 0.125,
+      "unordered": 0,
+      "unordered_rate": 0.0,
+      "unordered_p": 1.0,
+      "rule": "mom_oc_1",
+      "family": "precommitted",
+      "kind": "score"
+    },
+    {
+      "n": 16,
+      "exact": 0,
+      "exact_rate": 0.0,
+      "exact_p": 1.0,
+      "long": 3,
+      "long_rate": 0.1875,
+      "long_p": 0.5132089636084417,
+      "short": 1,
+      "short_rate": 0.0625,
+      "unordered": 0,
+      "unordered_rate": 0.0,
+      "unordered_p": 1.0,
+      "rule": "mom_settle_5",
+      "family": "precommitted",
+      "kind": "score"
+    },
+    {
+      "n": 16,
+      "exact": 0,
+      "exact_rate": 0.0,
+      "exact_p": 1.0,
+      "long": 3,
+      "long_rate": 0.1875,
+      "long_p": 0.5132089636084417,
+      "short": 0,
+      "short_rate": 0.0,
+      "unordered": 0,
+      "unordered_rate": 0.0,
+      "unordered_p": 1.0,
+      "rule": "rev_cc_1",
+      "family": "precommitted",
+      "kind": "score"
+    },
+    {
+      "n": 16,
+      "exact": 0,
+      "exact_rate": 0.0,
+      "exact_p": 1.0,
+      "long": 3,
+      "long_rate": 0.1875,
+      "long_p": 0.5132089636084417,
+      "short": 0,
+      "short_rate": 0.0,
+      "unordered": 0,
+      "unordered_rate": 0.0,
+      "unordered_p": 1.0,
+      "rule": "rev_oc_1",
+      "family": "precommitted",
+      "kind": "score"
+    },
+    {
+      "n": 15,
+      "exact": 0,
+      "exact_rate": 0.0,
+      "exact_p": 1.0,
+      "long": 2,
+      "long_rate": 0.13333333333333333,
+      "long_p": 0.7403781139245019,
+      "short": 1,
+      "short_rate": 0.06666666666666667,
+      "unordered": 3,
+      "unordered_rate": 0.2,
+      "unordered_p": 0.07377504449740979,
+      "rule": "flip",
+      "family": "precommitted",
+      "kind": "path"
+    },
+    {
+      "n": 16,
+      "exact": 0,
+      "exact_rate": 0.0,
+      "exact_p": 1.0,
+      "long": 2,
+      "long_rate": 0.125,
+      "long_p": 0.7728308496839392,
+      "short": 1,
+      "short_rate": 0.0625,
+      "unordered": 1,
+      "unordered_rate": 0.0625,
+      "unordered_p": 0.6684199246054654,
+      "rule": "mom_settle_1",
+      "family": "precommitted",
+      "kind": "score"
+    },
+    {
+      "n": 16,
+      "exact": 0,
+      "exact_rate": 0.0,
+      "exact_p": 1.0,
+      "long": 1,
+      "long_rate": 0.0625,
+      "long_p": 0.9459121070676046,
+      "short": 2,
+      "short_rate": 0.125,
+      "unordered": 0,
+      "unordered_rate": 0.0,
+      "unordered_p": 1.0,
+      "rule": "mom_cc_5",
+      "family": "precommitted",
+      "kind": "score"
+    },
+    {
+      "n": 16,
+      "exact": 0,
+      "exact_rate": 0.0,
+      "exact_p": 1.0,
+      "long": 1,
+      "long_rate": 0.0625,
+      "long_p": 0.9459121070676046,
+      "short": 4,
+      "short_rate": 0.25,
+      "unordered": 0,
+      "unordered_rate": 0.0,
+      "unordered_p": 1.0,
+      "rule": "rev_cc_5",
+      "family": "precommitted",
+      "kind": "score"
+    },
+    {
+      "n": 16,
+      "exact": 0,
+      "exact_rate": 0.0,
+      "exact_p": 1.0,
+      "long": 0,
+      "long_rate": 0.0,
+      "long_p": 1.0,
+      "short": 1,
+      "short_rate": 0.0625,
+      "unordered": 0,
+      "unordered_rate": 0.0,
+      "unordered_p": 1.0,
+      "rule": "mom_cc_10",
+      "family": "precommitted",
+      "kind": "score"
+    },
+    {
+      "n": 16,
+      "exact": 0,
+      "exact_rate": 0.0,
+      "exact_p": 1.0,
+      "long": 0,
+      "long_rate": 0.0,
+      "long_p": 1.0,
+      "short": 2,
+      "short_rate": 0.125,
+      "unordered": 0,
+      "unordered_rate": 0.0,
+      "unordered_p": 1.0,
+      "rule": "rev_cc_10",
+      "family": "precommitted",
+      "kind": "score"
+    },
+    {
+      "n": 16,
+      "exact": 0,
+      "exact_rate": 0.0,
+      "exact_p": 1.0,
+      "long": 0,
+      "long_rate": 0.0,
+      "long_p": 1.0,
+      "short": 2,
+      "short_rate": 0.125,
+      "unordered": 1,
+      "unordered_rate": 0.0625,
+      "unordered_p": 0.6684199246054654,
+      "rule": "rev_pairz_20",
+      "family": "precommitted",
+      "kind": "pairz"
+    },
+    {
+      "n": 16,
+      "exact": 0,
+      "exact_rate": 0.0,
+      "exact_p": 1.0,
+      "long": 0,
+      "long_rate": 0.0,
+      "long_p": 1.0,
+      "short": 2,
+      "short_rate": 0.125,
+      "unordered": 0,
+      "unordered_rate": 0.0,
+      "unordered_p": 1.0,
+      "rule": "rev_settle_5",
+      "family": "precommitted",
+      "kind": "score"
+    }
+  ],
+  "explore_best": {
+    "n": 16,
+    "exact": 2,
+    "exact_rate": 0.125,
+    "exact_p": 0.09792549903645784,
+    "long": 4,
+    "long_rate": 0.25,
+    "long_p": 0.2708952032713102,
+    "short": 3,
+    "short_rate": 0.1875,
+    "unordered": 2,
+    "unordered_rate": 0.125,
+    "unordered_p": 0.28947126701171166,
+    "rule": "mom_settle_20",
+    "family": "exploratory",
+    "kind": "score"
+  },
+  "walkforward": [
+    {
+      "date": "2026-12-02",
+      "chosen_rule": "mom_rich_20",
+      "train_exact": 1,
+      "train_n": 6,
+      "pred_long": "NI",
+      "pred_short": "CU",
+      "actual_long": "AL",
+      "actual_short": "PB",
+      "exact": false,
+      "long_hit": false,
+      "unordered": false
+    },
+    {
+      "date": "2026-12-03",
+      "chosen_rule": "mom_rich_20",
+      "train_exact": 1,
+      "train_n": 7,
+      "pred_long": "NI",
+      "pred_short": "CU",
+      "actual_long": "ZN",
+      "actual_short": "PB",
+      "exact": false,
+      "long_hit": false,
+      "unordered": false
+    },
+    {
+      "date": "2026-12-04",
+      "chosen_rule": "mom_rich_20",
+      "train_exact": 1,
+      "train_n": 8,
+      "pred_long": "NI",
+      "pred_short": "AL",
+      "actual_long": "NI",
+      "actual_short": "SN",
+      "exact": false,
+      "long_hit": true,
+      "unordered": false
+    },
+    {
+      "date": "2026-12-07",
+      "chosen_rule": "mom_rich_20",
+      "train_exact": 1,
+      "train_n": 9,
+      "pred_long": "ZN",
+      "pred_short": "SN",
+      "actual_long": "SN",
+      "actual_short": "ZN",
+      "exact": false,
+      "long_hit": false,
+      "unordered": true
+    },
+    {
+      "date": "2026-12-08",
+      "chosen_rule": "rev_settle_1",
+      "train_exact": 1,
+      "train_n": 10,
+      "pred_long": "SN",
+      "pred_short": "CU",
+      "actual_long": "SN",
+      "actual_short": "ZN",
+      "exact": false,
+      "long_hit": true,
+      "unordered": false
+    },
+    {
+      "date": "2026-12-09",
+      "chosen_rule": "rev_settle_1",
+      "train_exact": 1,
+      "train_n": 11,
+      "pred_long": "AL",
+      "pred_short": "SN",
+      "actual_long": "PB",
+      "actual_short": "ZN",
+      "exact": false,
+      "long_hit": false,
+      "unordered": false
+    },
+    {
+      "date": "2026-12-10",
+      "chosen_rule": "rev_settle_1",
+      "train_exact": 1,
+      "train_n": 12,
+      "pred_long": "NI",
+      "pred_short": "SN",
+      "actual_long": "PB",
+      "actual_short": "CU",
+      "exact": false,
+      "long_hit": false,
+      "unordered": false
+    },
+    {
+      "date": "2026-12-11",
+      "chosen_rule": "mom_pairz_20",
+      "train_exact": 1,
+      "train_n": 13,
+      "pred_long": "PB",
+      "pred_short": "AL",
+      "actual_long": "PB",
+      "actual_short": "CU",
+      "exact": false,
+      "long_hit": true,
+      "unordered": false
+    },
+    {
+      "date": "2026-12-14",
+      "chosen_rule": "persist",
+      "train_exact": 2,
+      "train_n": 13,
+      "pred_long": "PB",
+      "pred_short": "CU",
+      "actual_long": "NI",
+      "actual_short": "CU",
+      "exact": false,
+      "long_hit": false,
+      "unordered": false
+    },
+    {
+      "date": "2026-12-15",
+      "chosen_rule": "persist",
+      "train_exact": 2,
+      "train_n": 14,
+      "pred_long": "NI",
+      "pred_short": "CU",
+      "actual_long": "NI",
+      "actual_short": "CU",
+      "exact": true,
+      "long_hit": true,
+      "unordered": true
+    }
+  ],
+  "wf_stats": {
+    "n": 10,
+    "exact": 1,
+    "exact_rate": 0.1,
+    "exact_p": 0.28752860624193294,
+    "long": 4,
+    "long_rate": 0.4,
+    "long_p": 0.06972784255448863,
+    "short": 2,
+    "short_rate": 0.2,
+    "unordered": 2,
+    "unordered_rate": 0.2,
+    "unordered_p": 0.14009401384683226
+  },
+  "logit": {
+    "features": [
+      "cc_1",
+      "cc_5",
+      "cc_10",
+      "oc_1",
+      "rich_20"
+    ],
+    "beta": [
+      0.36735610552974646,
+      -0.06720492106665421,
+      -0.34859324355724974,
+      -0.16910066167926455,
+      0.15338801466333335
+    ],
+    "exact": 0,
+    "n": 16,
+    "long": 2,
+    "loo": [
+      {
+        "date": "2026-11-24",
+        "pred_long": "SN",
+        "pred_short": "PB",
+        "actual_long": "ZN",
+        "actual_short": "PB",
+        "exact": false,
+        "long_hit": false,
+        "unordered": false
+      },
+      {
+        "date": "2026-11-25",
+        "pred_long": "CU",
+        "pred_short": "AL",
+        "actual_long": "AL",
+        "actual_short": "NI",
+        "exact": false,
+        "long_hit": false,
+        "unordered": false
+      },
+      {
+        "date": "2026-11-26",
+        "pred_long": "CU",
+        "pred_short": "AL",
+        "actual_long": "ZN",
+        "actual_short": "SN",
+        "exact": false,
+        "long_hit": false,
+        "unordered": false
+      },
+      {
+        "date": "2026-11-27",
+        "pred_long": "CU",
+        "pred_short": "PB",
+        "actual_long": "CU",
+        "actual_short": "ZN",
+        "exact": false,
+        "long_hit": true,
+        "unordered": false
+      },
+      {
+        "date": "2026-11-30",
+        "pred_long": "SN",
+        "pred_short": "PB",
+        "actual_long": "ZN",
+        "actual_short": "NI",
+        "exact": false,
+        "long_hit": false,
+        "unordered": false
+      },
+      {
+        "date": "2026-12-01",
+        "pred_long": "SN",
+        "pred_short": "CU",
+        "actual_long": "SN",
+        "actual_short": "PB",
+        "exact": false,
+        "long_hit": true,
+        "unordered": false
+      },
+      {
+        "date": "2026-12-02",
+        "pred_long": "SN",
+        "pred_short": "PB",
+        "actual_long": "AL",
+        "actual_short": "PB",
+        "exact": false,
+        "long_hit": false,
+        "unordered": false
+      },
+      {
+        "date": "2026-12-03",
+        "pred_long": "CU",
+        "pred_short": "AL",
+        "actual_long": "ZN",
+        "actual_short": "PB",
+        "exact": false,
+        "long_hit": false,
+        "unordered": false
+      },
+      {
+        "date": "2026-12-04",
+        "pred_long": "CU",
+        "pred_short": "NI",
+        "actual_long": "NI",
+        "actual_short": "SN",
+        "exact": false,
+        "long_hit": false,
+        "unordered": false
+      },
+      {
+        "date": "2026-12-07",
+        "pred_long": "AL",
+        "pred_short": "SN",
+        "actual_long": "SN",
+        "actual_short": "ZN",
+        "exact": false,
+        "long_hit": false,
+        "unordered": false
+      },
+      {
+        "date": "2026-12-08",
+        "pred_long": "AL",
+        "pred_short": "CU",
+        "actual_long": "SN",
+        "actual_short": "ZN",
+        "exact": false,
+        "long_hit": false,
+        "unordered": false
+      },
+      {
+        "date": "2026-12-09",
+        "pred_long": "AL",
+        "pred_short": "CU",
+        "actual_long": "PB",
+        "actual_short": "ZN",
+        "exact": false,
+        "long_hit": false,
+        "unordered": false
+      },
+      {
+        "date": "2026-12-10",
+        "pred_long": "AL",
+        "pred_short": "SN",
+        "actual_long": "PB",
+        "actual_short": "CU",
+        "exact": false,
+        "long_hit": false,
+        "unordered": false
+      },
+      {
+        "date": "2026-12-11",
+        "pred_long": "NI",
+        "pred_short": "SN",
+        "actual_long": "PB",
+        "actual_short": "CU",
+        "exact": false,
+        "long_hit": false,
+        "unordered": false
+      },
+      {
+        "date": "2026-12-14",
+        "pred_long": "AL",
+        "pred_short": "SN",
+        "actual_long": "NI",
+        "actual_short": "CU",
+        "exact": false,
+        "long_hit": false,
+        "unordered": false
+      },
+      {
+        "date": "2026-12-15",
+        "pred_long": "AL",
+        "pred_short": "PB",
+        "actual_long": "NI",
+        "actual_short": "CU",
+        "exact": false,
+        "long_hit": false,
+        "unordered": false
+      }
+    ]
+  },
+  "logit_positioning_exact": 1,
+  "oos_rev_cc_1": {
+    "n": 32,
+    "gross": 92860.0,
+    "fee": 3709.13267,
+    "slippage": 16530.0,
+    "net": 72620.86733000001,
+    "win_rate": 0.5625,
+    "avg_net": 2269.4021040625003,
+    "median_net": 1846.901685,
+    "profit_factor": 1.372462435852383,
+    "max_drawdown": -53619.972375000005,
+    "sharpe": 1.9009027928899003,
+    "avg_ret_on_margin": 0.00786293571877442,
+    "avg_notional": 2042901.09375,
+    "avg_margin": 245514.2546875,
+    "start": "2026-08-19",
+    "end": "2026-11-23",
+    "by_month": {
+      "2026-08": 1,
+      "2026-09": 1,
+      "2026-10": 14,
+      "2026-11": 16
+    }
+  },
+  "oos_winner": {
+    "n": 0,
+    "start": "",
+    "end": ""
+  },
+  "forecast": {
+    "prose": "The daily file is complete through 2026-12-14. The snapshot treats 2026-12-15 as a finished session using the latest 5-minute trade at 2026-12-15 10:50:00, and the night print as that session's open. The signal this prices is **2026-12-16**, which opens at 21:00 on 2026-12-15 after the cash close. Until 15:00 the scores can still move. Fitting the pre-committed list on all 16 labels selects `persist` (3 exact in-sample). Its output for 2026-12-16 is long NI 9 (nickel) / short CU 2 (copper), sized at 1,000,000 yuan a leg on the snapshot price (NI 115090, CU 89380).",
+    "trade_date": "2026-12-16",
+    "rule": "persist",
+    "long": "NI",
+    "long_lots": 9,
+    "short": "CU",
+    "short_lots": 2,
+    "long_price": 115090.0,
+    "short_price": 89380.0,
+    "provisional": true,
+    "scores": {
+      "cc_1": {
+        "CU": -0.018018018018018056,
+        "AL": 0.010405827263267442,
+        "ZN": 0.0025996533795493715,
+        "PB": -0.010019392372333513,
+        "NI": -0.005272255834053552,
+        "SN": -0.016971862438588614
+      },
+      "oc_1": {
+        "CU": -0.015638766519823766,
+        "AL": 0.013569937369519725,
+        "ZN": 0.004340277777777679,
+        "PB": -0.01033925686591275,
+        "NI": -0.002859123202218039,
+        "SN": -0.020534011443102407
+      },
+      "cc_5": {
+        "CU": -0.05136913606452986,
+        "AL": -0.04943710230053844,
+        "ZN": -0.02691337258200166,
+        "PB": -0.004873294346978585,
+        "NI": -0.011169344445399076,
+        "SN": -0.05015258469221051
+      },
+      "rich_20": {
+        "CU": -0.5971707047260117,
+        "AL": -1.4424666815324398,
+        "ZN": 0.3832841011524666,
+        "PB": 1.526058234999767,
+        "NI": 0.8484676868202327,
+        "SN": 0.6593680011493346
+      }
+    },
+    "logit": {
+      "long": "AL",
+      "short": "PB"
+    },
+    "logit_top": [
+      {
+        "long": "AL",
+        "short": "PB",
+        "score": 1.2200943180226296,
+        "prob": 0.09174564999433367
+      },
+      {
+        "long": "AL",
+        "short": "CU",
+        "score": 1.1881993715212895,
+        "prob": 0.08886560104859337
+      },
+      {
+        "long": "AL",
+        "short": "SN",
+        "score": 1.0715601432461406,
+        "prob": 0.0790820482954718
+      },
+      {
+        "long": "AL",
+        "short": "NI",
+        "score": 0.7694429567949767,
+        "prob": 0.05846151725510597
+      },
+      {
+        "long": "AL",
+        "short": "ZN",
+        "score": 0.6530178890280649,
+        "prob": 0.0520364089302043
+      }
+    ],
+    "last_wf": "2026-12-15: persist called long NI / short CU (hit)",
+    "last_actual": "long NI 9 / short CU 2",
+    "asof": "2026-12-15"
+  },
+  "equity_signals": [
+    [
+      "2026-11-24",
+      5257.033875
+    ],
+    [
+      "2026-11-25",
+      -5835.282075
+    ],
+    [
+      "2026-11-26",
+      145.73068499999954
+    ],
+    [
+      "2026-11-27",
+      23875.991035
+    ],
+    [
+      "2026-11-30",
+      30279.922075
+    ],
+    [
+      "2026-12-01",
+      44097.814365
+    ],
+    [
+      "2026-12-02",
+      54924.30869
+    ],
+    [
+      "2026-12-03",
+      56105.984039999996
+    ],
+    [
+      "2026-12-04",
+      99835.97938
+    ],
+    [
+      "2026-12-07",
+      120660.07065000001
+    ],
+    [
+      "2026-12-08",
+      158414.12525
+    ],
+    [
+      "2026-12-09",
+      156745.9529
+    ],
+    [
+      "2026-12-10",
+      166210.81545
+    ],
+    [
+      "2026-12-11",
+      179526.81029999998
+    ],
+    [
+      "2026-12-14",
+      199251.3092
+    ]
+  ],
+  "equity_rev": [
+    [
+      "2026-08-19",
+      608.07714
+    ],
+    [
+      "2026-09-23",
+      -5868.313099999999
+    ],
+    [
+      "2026-10-08",
+      -24984.4106
+    ],
+    [
+      "2026-10-09",
+      -23980.16222
+    ],
+    [
+      "2026-10-14",
+      -30936.354939999997
+    ],
+    [
+      "2026-10-16",
+      -19641.635839999995
+    ],
+    [
+      "2026-10-19",
+      -5354.147989999996
+    ],
+    [
+      "2026-10-20",
+      -2664.5929999999958
+    ],
+    [
+      "2026-10-21",
+      3230.2399000000046
+    ],
+    [
+      "2026-10-22",
+      319.42824000000473
+    ],
+    [
+      "2026-10-23",
+      17402.871870000006
+    ],
+    [
+      "2026-10-26",
+      2162.459480000007
+    ],
+    [
+      "2026-10-27",
+      1646.2554400000067
+    ],
+    [
+      "2026-10-28",
+      -3324.748199999993
+    ],
+    [
+      "2026-10-29",
+      13593.803340000008
+    ],
+    [
+      "2026-10-30",
+      -33806.49698999999
+    ],
+    [
+      "2026-11-02",
+      -10647.972764999991
+    ],
+    [
+      "2026-11-03",
+      20385.59188500001
+    ],
+    [
+      "2026-11-04",
+      2579.1409350000104
+    ],
+    [
+      "2026-11-05",
+      5402.822505000011
+    ],
+    [
+      "2026-11-06",
+      -21445.40337499999
+    ],
+    [
+      "2026-11-09",
+      -16645.638044999992
+    ],
+    [
+      "2026-11-10",
+      -28094.502364999993
+    ],
+    [
+      "2026-11-11",
+      -33234.380489999996
+    ],
+    [
+      "2026-11-12",
+      -20410.694819999997
+    ],
+    [
+      "2026-11-13",
+      -4047.002819999998
+    ],
+    [
+      "2026-11-16",
+      38246.79198000001
+    ],
+    [
+      "2026-11-17",
+      45373.37528000001
+    ],
+    [
+      "2026-11-18",
+      85225.083755
+    ],
+    [
+      "2026-11-19",
+      102765.046005
+    ],
+    [
+      "2026-11-20",
+      83817.48658
+    ],
+    [
+      "2026-11-23",
+      72620.86733
+    ]
+  ]
+}

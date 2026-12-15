@@ -526,8 +526,9 @@ class Trader(tdapi.CThostFtdcTraderSpi):
         status = decode_text(order.OrderStatus)
         message = decode_text(order.StatusMsg)
         traded = int(order.VolumeTraded)
+        sys_id = decode_text(order.OrderSysID).strip()
         log("rx222 order ref=%s status=%s traded=%s %s" % (ref, status, traded, message))
-        self._mark(ref, status=status, traded=traded, message=message)
+        self._mark(ref, status=status, traded=traded, message=message, sys_id=sys_id)
 
     def OnRtnTrade(self, trade):
         if trade is None:
@@ -545,7 +546,7 @@ class Trader(tdapi.CThostFtdcTraderSpi):
             log("rx222 cancel rejected ref=%s %s %s" % (ref, error_id, message))
             self._mark(ref, message="cancel %s %s" % (error_id, message))
 
-    def _mark(self, ref, status=None, traded=None, message=None):
+    def _mark(self, ref, status=None, traded=None, message=None, sys_id=None):
         with self.lock:
             order = self.orders.get(ref)
             if order is None:
@@ -556,6 +557,9 @@ class Trader(tdapi.CThostFtdcTraderSpi):
                 order["traded"] = traded
             if message:
                 order["message"] = message
+            text = str(sys_id or "").strip()
+            if text and text not in ("-1", "0"):
+                order["sys_id"] = text
 
     def confirm(self):
         time.sleep(1.0)
@@ -2152,10 +2156,10 @@ def ensure_copy_books(books, exchanges, ticks, module):
         try:
             if name == "rx388":
                 books.append(module.Strategy(exchanges, ticks=ticks))
-                log("rx388 follow loaded. rx222 copies rx388 fills from 21:00, one second after they trade. Pending orders are not copied. rx222 does not copy rx000")
+                log("rx388 follow loaded. rx222 copies rx388 fills from 21:00, one second after they trade. A spread is copied when follow-SP is on, and it is not delayed unless SP delay is on. Pending orders are not copied. rx222 does not copy rx000")
             else:
                 books.append(module.strategy_for(exchanges, name, time.time(), ticks=ticks))
-                log("%s follow loaded. rx222 copies new fills one second after they trade, same rules as rx388. Pending orders are not copied. The current book is the baseline" % name)
+                log("%s follow loaded. rx222 copies new fills one second after they trade, same rules as rx388. A spread is copied when follow-SP is on, and it is not delayed unless SP delay is on. Pending orders are not copied. The current book is the baseline" % name)
             have.add(name)
         except Exception:
             _copy_fail_until[name] = now + 30

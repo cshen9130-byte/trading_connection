@@ -1,0 +1,17 @@
+date,pred_long,pred_short,actual_long,actual_short,exact,long_hit,unordered
+2026-11-24,CU,PB,ZN,PB,False,False,False
+2026-11-25,CU,AL,AL,NI,False,False,False
+2026-11-26,SN,PB,ZN,SN,False,False,False
+2026-11-27,SN,PB,CU,ZN,False,False,False
+2026-11-30,SN,PB,ZN,NI,False,False,False
+2026-12-01,SN,ZN,SN,PB,False,True,False
+2026-12-02,SN,PB,AL,PB,False,False,False
+2026-12-03,NI,AL,ZN,PB,False,False,False
+2026-12-04,SN,AL,NI,SN,False,False,False
+2026-12-07,AL,CU,SN,ZN,False,False,False
+2026-12-08,AL,CU,SN,ZN,False,False,False
+2026-12-09,SN,CU,PB,ZN,False,False,False
+2026-12-10,NI,CU,PB,CU,False,False,False
+2026-12-11,PB,CU,PB,CU,True,True,True
+2026-12-14,ZN,CU,NI,CU,False,False,False
+2026-12-15,SN,CU,NI,CU,False,False,False

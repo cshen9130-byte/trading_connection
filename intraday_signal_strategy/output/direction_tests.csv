@@ -1,0 +1,8 @@
+feature,long_had_lower_score,long_had_higher_score,ties,reversal_rate,n
+cc_1,4,12,0,0.25,16
+oc_1,5,11,0,0.3125,16
+settle_1,7,9,0,0.4375,16
+cc_5,10,6,0,0.625,16
+cc_10,13,3,0,0.8125,16
+rich_20,7,9,0,0.4375,16
+on_1,7,8,1,0.4666666666666667,15

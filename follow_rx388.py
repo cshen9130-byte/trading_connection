@@ -10,13 +10,18 @@ their books are created: the current book is the baseline. Orders already filled
 book's start are history. A resting open from before the start is copied only
 for the lots that trade after that. Any later order is copied only for the
 lots that have actually traded, one second after that fill is seen, as a
-market order. Pending size is not copied. A close uses the same rule, and
-only for lots this book opened. A close that only reduces history is ignored.
-There is no tick offset and no hedge or spread pairing.
+market order. A spread is copied only when that account follows SP, and it
+goes out on the same read unless SP delay is on. Pending size
+is not copied. A close uses the same rule, and only for lots this book opened.
+A close that only reduces history is ignored.
+There is no tick offset and no hedge pairing. A spread order is copied as that
+same spread, at its spread price: the exchange does not take a market order
+on one. Lots already filled before this book could read spreads stay history.
 """
 import json
 import math
 import os
+import threading
 import time
 
 SOURCE = "rx388"
@@ -32,6 +37,98 @@ ACC_WAIT = 0.45
 MAX_LOTS = 400
 MAX_REJECTS = 5
 
+# Each rx222 order the copier sends, with the source account and source 报单编号.
+# The desk reads this file. Guessing from the risk-client book is only a fallback.
+_LINK_LOCK = threading.Lock()
+_LINK_KEEP = 4000
+
+
+def links_path():
+    override = os.environ.get("FOLLOW_LINKS")
+    if override:
+        return override
+    return os.path.join(ROOT, "runtime", "follow_links.json")
+
+
+def _read_link_rows(path):
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except (OSError, json.JSONDecodeError, TypeError):
+        return []
+    rows = payload.get("rows") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        return []
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def _write_link_rows(path, rows):
+    folder = os.path.dirname(path)
+    if folder and not os.path.isdir(folder):
+        os.makedirs(folder)
+    temp = path + ".tmp"
+    with open(temp, "w", encoding="utf-8") as handle:
+        json.dump({"rows": rows[-_LINK_KEEP:]}, handle, ensure_ascii=True)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temp, path)
+
+
+def record_follow(ref, account, source_order, instrument="", qty=0):
+    """Remember that this rx222 order ref follows one source order."""
+    ref = str(ref or "").strip()
+    account = str(account or "").strip()
+    source_order = str(source_order or "").strip()
+    if not ref or not account or not source_order:
+        return
+    path = links_path()
+    with _LINK_LOCK:
+        rows = _read_link_rows(path)
+        for row in reversed(rows):
+            # A ref is reused after the next login. Only fill the row that
+            # does not yet have an exchange order number.
+            if str(row.get("ref") or "") == ref and not str(row.get("sys") or ""):
+                row["account"] = account
+                row["source"] = source_order
+                if instrument:
+                    row["instrument"] = str(instrument)
+                if qty:
+                    row["qty"] = int(qty)
+                _write_link_rows(path, rows)
+                return
+        rows.append({
+            "ref": ref,
+            "sys": "",
+            "account": account,
+            "source": source_order,
+            "instrument": str(instrument or ""),
+            "qty": int(qty or 0),
+        })
+        _write_link_rows(path, rows)
+
+
+def record_sys(ref, sys_id):
+    """Attach the exchange 报单编号 once the order comes back."""
+    ref = str(ref or "").strip()
+    sys_id = str(sys_id or "").strip()
+    if not ref or not sys_id or sys_id in ("-1", "0"):
+        return
+    path = links_path()
+    with _LINK_LOCK:
+        rows = _read_link_rows(path)
+        for row in reversed(rows):
+            if str(row.get("ref") or "") != ref:
+                continue
+            current = str(row.get("sys") or "")
+            if current == sys_id:
+                return
+            if current:
+                continue
+            row["sys"] = sys_id
+            _write_link_rows(path, rows)
+            return
+
+
 BUY = "0"
 SELL = "1"
 OPEN = "0"
@@ -43,9 +140,9 @@ _QRY_REQ = __import__("re").compile(
     r"\[(0x[0-9A-Fa-f]+)\]<Req> ReqQryOrder \[([A-Za-z0-9]+)\]"
 )
 _QRY_ROW = __import__("re").compile(
-    r"\[(0x[0-9A-Fa-f]+)\]<Rsp> QryOrder \[([A-Za-z0-9]+)\]\[([A-Za-z0-9]+)\]"
+    r"\[(0x[0-9A-Fa-f]+)\]<Rsp> QryOrder \[([A-Za-z0-9]+)\]\[([A-Za-z0-9]+(?:[ &][A-Za-z0-9]+)*)\]"
     r"\[orderSysID:(-?\d+)\]\[Status:\s*([0-9a-d])\]\[offset:\s*(\d)\]\[direc:\s*([01])\]"
-    r"\[price:\s*([0-9.]+)\]\[total:\s*(\d+)\]\[origa:\s*(\d+)\]\[traded:\s*(\d+)\]"
+    r"\[price:\s*(-?[0-9.]+)\]\[total:\s*(\d+)\]\[origa:\s*(\d+)\]\[traded:\s*(\d+)\]"
     r"\[([0-2][0-9]:[0-5][0-9]:[0-5][0-9])\]\[([0-2][0-9]:[0-5][0-9]:[0-5][0-9])\]\[hf:([123])\]"
 )
 _QRY_DONE = __import__("re").compile(r"\[(0x[0-9A-Fa-f]+)\]<Rsp> QryOrder finished")
@@ -121,9 +218,47 @@ def passive_limit(side, price, tick, preference):
     return round(value, 6)
 
 
+def combo_legs(instrument):
+    """Leg contracts of a spread. Empty for an outright.
+
+    The four exchange prefixes are SP and SPC on Dalian, SPD and IPS on
+    Zhengzhou. Each name is the prefix, a space, then the two legs joined by &.
+    """
+    text = str(instrument or "").strip()
+    if "&" not in text:
+        return []
+    legs = []
+    for index, part in enumerate(text.split("&")):
+        part = part.strip()
+        if index == 0 and " " in part:
+            part = part.split()[-1]
+        if part:
+            legs.append(part)
+    return legs
+
+
+def is_combo(instrument):
+    return bool(combo_legs(instrument))
+
+
+def exchange_for(instrument, exchanges):
+    """Exchange of this contract. A spread uses a leg when the combo name is not listed."""
+    exchanges = exchanges or {}
+    found = exchanges.get(instrument) or ""
+    if found:
+        return found
+    for leg in combo_legs(instrument):
+        found = exchanges.get(leg) or ""
+        if found:
+            return found
+    return ""
+
+
 def product_of(instrument):
+    legs = combo_legs(instrument)
+    text = legs[0] if legs else str(instrument or "")
     letters = []
-    for char in str(instrument or ""):
+    for char in text:
         if char.isalpha():
             letters.append(char.lower())
         else:
@@ -217,7 +352,7 @@ def row_from_match(match, exchanges):
         "status": status,
         "original": int(original),
         "when": when,
-        "exchange": exchanges.get(instrument, "") if exchanges else "",
+        "exchange": exchange_for(instrument, exchanges),
     }
 
 
@@ -241,7 +376,7 @@ def row_from_memory(order, exchanges):
         "status": status,
         "original": int(order.get("original") or 0),
         "when": order.get("when") or "",
-        "exchange": (exchanges or {}).get(instrument, ""),
+        "exchange": exchange_for(instrument, exchanges),
     }
 
 
@@ -390,6 +525,7 @@ class Book:
         self.armed = False
         self.saw_before = False
         self.late = False
+        self.combo_baseline = True
 
     def save(self):
         if not self.path:
@@ -421,6 +557,7 @@ class Book:
             "armed": self.armed,
             "saw_before": self.saw_before,
             "late": self.late,
+            "combo_baseline": self.combo_baseline,
             "history": sorted(self.history),
             "pending": self.pending,
             "net": self.net,
@@ -447,6 +584,10 @@ class Book:
         self.armed = bool(payload.get("armed"))
         self.saw_before = bool(payload.get("saw_before"))
         self.late = bool(payload.get("late"))
+        if "combo_baseline" in payload:
+            self.combo_baseline = bool(payload.get("combo_baseline"))
+        else:
+            self.combo_baseline = True
         self.history = set(str(item) for item in payload.get("history") or [])
         self.pending = {str(key): int(value) for key, value in (payload.get("pending") or {}).items()}
         self.net = {str(key): int(value) for key, value in (payload.get("net") or {}).items()}
@@ -480,12 +621,15 @@ class Book:
             return []
         if not self.armed:
             self.armed = True
+            self.combo_baseline = False
             if not self.saw_before:
                 self.late = True
                 self._remember_old(by_id)
                 self.save()
                 return []
             self.save()
+        if self.combo_baseline and by_id:
+            self._baseline_combos(by_id)
         actions = []
         for oid, row in list(self.tracked.items()):
             if oid in self.history or oid in by_id or row.get("dead"):
@@ -572,12 +716,12 @@ class Book:
         row["original"] = int(order.get("original") or 0)
         row["traded"] = int(order.get("traded") or 0)
         row["when"] = order.get("when") or row.get("when") or ""
-        try:
-            price = float(order.get("price") or 0)
-        except (TypeError, ValueError):
-            price = 0.0
-        if price > 0:
-            row["price"] = price
+        raw_price = order.get("price")
+        if raw_price not in (None, ""):
+            try:
+                row["price"] = float(raw_price)
+            except (TypeError, ValueError):
+                pass
         return row
 
     def _held(self, row):
@@ -600,8 +744,32 @@ class Book:
                 total += int(row.get("close_reserved") or 0)
         return total
 
+    def _settings(self):
+        pinned = getattr(self, "copy_settings", None)
+        if isinstance(pinned, dict):
+            return pinned
+        if not self.source:
+            return None
+        try:
+            import mirror_lots
+            return mirror_lots.source_row(self.source)
+        except Exception:
+            return None
+
+    def _follow_sp(self):
+        """Spreads are copied unless this account has turned follow-SP off."""
+        row = self._settings()
+        if not isinstance(row, dict):
+            return True
+        return bool(row.get("sp_on", True))
+
     def _plan(self, oid, order, mono, wall):
         if oid in self.history:
+            return []
+        if is_combo(order.get("instrument")) and not self._follow_sp():
+            if int(order.get("traded") or 0) > 0:
+                skipped = self._blank(oid, order, mono, wall)
+                skipped["dead"] = True
             return []
         row = self._blank(oid, order, mono, wall)
         if row.get("dead"):
@@ -614,6 +782,24 @@ class Book:
         if row["offset"] == OPEN:
             return self._plan_open(row, mono, wall)
         return self._plan_close(row, mono, wall)
+
+    def _baseline_combos(self, by_id):
+        """Spreads already on the book when parsing starts are not new fills.
+
+        A resting spread is kept, and only lots that trade after this are copied.
+        One that has already finished is history.
+        """
+        for oid, order in by_id.items():
+            if not is_combo(order.get("instrument")):
+                continue
+            if oid in self.history or oid in self.tracked or oid in self.pending:
+                continue
+            if self._resting_open(order):
+                self.pending[oid] = int(order.get("traded") or 0)
+            else:
+                self.history.add(oid)
+        self.combo_baseline = False
+        self.save()
 
     def _remember_old(self, by_id):
         """Filled orders from before the night open are ignored.
@@ -643,16 +829,25 @@ class Book:
             and int(order.get("traded") or 0) < int(order.get("original") or 0)
         )
 
-    def _wait(self):
-        """Seconds after a fill is seen. Books with no source keep the built-in one second."""
+    def _wait(self, row=None):
+        """Seconds after a fill is seen. A spread waits only when SP delay is on."""
+        if row is not None and is_combo(row.get("instrument")):
+            settings = self._settings()
+            if not isinstance(settings, dict):
+                return 0.0
+            try:
+                import mirror_lots
+                return float(mirror_lots.sp_delay_seconds(settings))
+            except Exception:
+                return 0.0
         if not self.source:
             return OPEN_WAIT
         try:
             import mirror_lots
-            row = mirror_lots.source_row(self.source)
+            settings = mirror_lots.source_row(self.source)
         except Exception:
             return OPEN_WAIT
-        return float(mirror_lots.delay_seconds(row))
+        return float(mirror_lots.delay_seconds(settings))
 
     def _note_target(self, row, target, mono, wall):
         """Remember the filled size. True once that size has been seen for the delay."""
@@ -667,7 +862,7 @@ class Book:
             row["grow_wall"] = wall
         else:
             row["last_target"] = target
-        return mono - float(row["grow_mono"]) >= self._wait()
+        return mono - float(row["grow_mono"]) >= self._wait(row)
 
     def _open_have(self, row):
         """Lots of this order still on, counting a cut that put an early copy back."""
@@ -1040,6 +1235,29 @@ class Strategy:
 
     def _send(self, trader, action):
         settings = self._copy_settings()
+        if is_combo(action["instrument"]):
+            price = float(action.get("price") or 0)
+            ref, ret = trader.send(
+                action["instrument"],
+                action["exchange"],
+                action.get("side_code") or BUY,
+                action["offset"],
+                action["hedge"],
+                price,
+                int(action["qty"]),
+            )
+            self.book.mark_sent(ref, action)
+            self._remember(ref, ret, action)
+            live = self.book.inflight.get(str(ref))
+            if live is not None:
+                live["leave"] = True
+            self._log(
+                "%s %s %s %s %s vol=%s px=%s ref=%s ret=%s source=%s"
+                % (self.source, action["op"], action["instrument"], action["side"], action["bucket"], action["qty"], price, ref, ret, action["source"])
+            )
+            if ret != 0:
+                self.book.on_report(ref, 0, "rejected", "ret=%s" % ret)
+            return
         if settings and settings.get("ticks_on"):
             tick = float((self.ticks or {}).get(action["instrument"]) or 0)
             limit = passive_limit(action.get("side_code"), action.get("price"), tick, settings.get("ticks_set") or 0)
@@ -1054,6 +1272,7 @@ class Strategy:
                     int(action["qty"]),
                 )
                 self.book.mark_sent(ref, action)
+                self._remember(ref, ret, action)
                 self._log(
                     "%s %s %s %s %s vol=%s px=%s ref=%s ret=%s source=%s"
                     % (self.source, action["op"], action["instrument"], action["side"], action["bucket"], action["qty"], limit, ref, ret, action["source"])
@@ -1073,6 +1292,7 @@ class Strategy:
             style,
         )
         self.book.mark_sent(ref, action)
+        self._remember(ref, ret, action)
         self._log(
             "%s %s %s %s %s vol=%s ref=%s ret=%s source=%s"
             % (self.source, action["op"], action["instrument"], action["side"], action["bucket"], action["qty"], ref, ret, action["source"])
@@ -1080,16 +1300,36 @@ class Strategy:
         if ret != 0:
             self.book.on_report(ref, 0, "rejected", "ret=%s" % ret)
 
+    def _remember(self, ref, ret, action):
+        if ret != 0:
+            return
+        try:
+            record_follow(
+                ref,
+                self.source,
+                action.get("source") or "",
+                action.get("instrument") or "",
+                action.get("qty") or 0,
+            )
+        except Exception:
+            self._log("could not record follow ref=%s" % ref)
+
     def _pull(self, trader, mono):
         for ref, item in list(self.book.inflight.items()):
             live = trader.snapshot(ref)
             if live is None:
                 continue
+            sys_id = str(live.get("sys_id") or "").strip()
+            if sys_id:
+                try:
+                    record_sys(ref, sys_id)
+                except Exception:
+                    self._log("could not record order id ref=%s" % ref)
             status = live.get("status") or ""
             if status == "sending" and mono - float(item.get("at") or mono) > 3:
                 continue
             self.book.on_report(ref, live.get("traded") or 0, status, live.get("message") or "")
-            if status in ("1", "3") and mono - float(item.get("at") or mono) > 2:
+            if status in ("1", "3") and not item.get("leave") and mono - float(item.get("at") or mono) > 2:
                 trader.cancel(ref, item["instrument"], item["exchange"])
 
     def _ui(self, client, query_out, wall, mono):
@@ -1421,6 +1661,198 @@ def self_check():
     second.phase = "idle"
     hold, turn = tick_books([first, second], 0, None, None, True, 0)
     assert hold is False and turn == 0 and first.calls[-1] is True and second.calls[-1] is True
+
+    spread_line = (
+        "[2026-12-14 22:24:52 192 0850] <App> [0x00005ed7]<Rsp> QryOrder "
+        "[rx388][SP m2705&m2709][orderSysID:536873301][Status: 0][offset: 0][direc: 0]"
+        "[price: -112.00][total: 0][origa: 50][traded: 50][21:47:24][22:24:50][hf:1]"
+    )
+    spread_row = row_from_match(_QRY_ROW.search(spread_line), {"m2705": "DCE", "m2709": "DCE"})
+    assert spread_row["instrument"] == "SP m2705&m2709"
+    assert spread_row["price"] == -112.0
+    assert spread_row["traded"] == 50 and spread_row["original"] == 50
+    assert spread_row["exchange"] == "DCE"
+    assert spread_row["order_id"] == "536873301"
+    assert product_of("SP m2705&m2709") == "m"
+    assert product_of("SP ag2606&ag2608") == "ag"
+    assert product_of("m2703") == "m"
+    assert is_combo("SP m2705&m2709") and not is_combo("m2703")
+
+    done_spread = {
+        "order_id": "301", "instrument": "SP m2705&m2709", "side": BUY, "offset": OPEN,
+        "hedge": "1", "status": "0", "original": 50, "traded": 50, "price": -112.0,
+        "when": "22:24:50", "exchange": "DCE",
+    }
+    resting_spread = dict(done_spread, order_id="302", status="3", traded=0, original=50, price=-130.0)
+    baseline = Book(start)
+    baseline.saw_before = True
+    baseline.armed = True
+    assert baseline.combo_baseline is True
+    assert baseline.note_snapshot([done_spread, resting_spread], 0.0, start + 1) == []
+    assert "301" in baseline.history
+    assert baseline.pending.get("302") == 0
+    assert baseline.combo_baseline is False
+    followed_spread = baseline.note_snapshot([dict(resting_spread, status="0", traded=50)], 2.0, start + 3)
+    assert len(followed_spread) == 1
+    assert followed_spread[0]["instrument"] == "SP m2705&m2709"
+    assert followed_spread[0]["qty"] == 50 and followed_spread[0]["price"] == -130.0
+    fresh_spread = dict(done_spread, order_id="303", price=-112.0)
+    fresh_copy = baseline.note_snapshot([dict(resting_spread, status="0", traded=50), fresh_spread], 2.0, start + 3)
+    assert len(fresh_copy) == 1 and fresh_copy[0]["source"] == "303" and fresh_copy[0]["qty"] == 50
+
+    off = Book(start)
+    off.saw_before = True
+    off.armed = True
+    off.combo_baseline = False
+    off.copy_settings = {"sp_on": False, "sp_delay_on": False, "sp_delay_set": 1}
+    skipped = dict(done_spread, order_id="401")
+    assert off.note_snapshot([skipped], 0.0, start + 1) == []
+    assert off.tracked["401"]["dead"] is True
+    assert off.note_clock(5.0, start + 6) == []
+
+    rest = Book(start)
+    rest.saw_before = True
+    rest.armed = True
+    rest.combo_baseline = False
+    rest.copy_settings = {"sp_on": False}
+    resting_off = dict(done_spread, order_id="402", status="3", traded=0, original=10, price=-10.0)
+    assert rest.note_snapshot([resting_off], 0.0, start + 1) == []
+    assert "402" not in rest.tracked
+    rest.copy_settings = {"sp_on": True, "sp_delay_on": False, "sp_delay_set": 1}
+    followed_later = rest.note_snapshot([dict(resting_off, status="0", traded=10)], 1.0, start + 2)
+    assert len(followed_later) == 1 and followed_later[0]["qty"] == 10
+
+    plain = Book(start)
+    plain.saw_before = True
+    plain.armed = True
+    plain.copy_settings = {"sp_on": False}
+    assert plain.note_snapshot([dict(fresh, order_id="403", status="0", traded=6)], 0.0, start + 1) == []
+    copied_plain = plain.note_clock(1.0, start + 2)
+    assert len(copied_plain) == 1 and copied_plain[0]["instrument"] == "m2703"
+
+    slow = Book(start)
+    slow.saw_before = True
+    slow.armed = True
+    slow.combo_baseline = False
+    slow.copy_settings = {"sp_on": True, "sp_delay_on": True, "sp_delay_set": 2}
+    waited = dict(done_spread, order_id="404")
+    assert slow.note_snapshot([waited], 0.0, start + 1) == []
+    assert slow.note_clock(1.9, start + 2) == []
+    fired_slow = slow.note_clock(2.0, start + 3)
+    assert len(fired_slow) == 1 and fired_slow[0]["qty"] == 50
+
+    spd_line = (
+        "[2026-12-15 21:09:11 000 0850] <App> [0x00000001]<Rsp> QryOrder "
+        "[rx388][SPD FG704&FG705][orderSysID:536870991][Status: 0][offset: 1][direc: 1]"
+        "[price: 10.00][total: 0][origa: 20][traded: 20][20:59:59][21:09:11][hf:1]"
+    )
+    spd_row = row_from_match(_QRY_ROW.search(spd_line), {"FG704": "CZCE", "FG705": "CZCE"})
+    assert spd_row["instrument"] == "SPD FG704&FG705"
+    assert spd_row["price"] == 10.0 and spd_row["traded"] == 20
+    assert spd_row["side"] == SELL and spd_row["offset"] == "1"
+    assert spd_row["exchange"] == "CZCE"
+    assert combo_legs("SPD FG704&FG705") == ["FG704", "FG705"]
+    assert product_of("SPD TA701&TA702") == "ta"
+    neg = (
+        "[2026-12-15 21:49:59 000 0850] <App> [0x00000003]<Rsp> QryOrder "
+        "[rx388][SPD FG705&FG706][orderSysID:536870987][Status: 0][offset: 1][direc: 0]"
+        "[price: -35.00][total: 0][origa: 20][traded: 20][20:59:59][21:49:59][hf:1]"
+    )
+    neg_row = row_from_match(_QRY_ROW.search(neg), {"SPD FG705&FG706": "CZCE"})
+    assert neg_row["price"] == -35.0 and neg_row["exchange"] == "CZCE" and neg_row["side"] == BUY
+
+    czce = Book(start)
+    czce.saw_before = True
+    czce.armed = True
+    czce.combo_baseline = False
+    spd_open = {
+        "order_id": "991", "instrument": "SPD FG704&FG705", "side": BUY, "offset": OPEN,
+        "hedge": "1", "status": "0", "original": 20, "traded": 20, "price": 10.0,
+        "when": "21:09:11", "exchange": "CZCE",
+    }
+    opened_spd = czce.note_snapshot([spd_open], 1.0, start + 1)
+    assert len(opened_spd) == 1 and opened_spd[0]["op"] == "open"
+    assert opened_spd[0]["qty"] == 20 and opened_spd[0]["price"] == 10.0
+    assert opened_spd[0]["exchange"] == "CZCE"
+    czce.mark_sent("spd-open", opened_spd[0])
+    czce.on_report("spd-open", 20, "0", "")
+    spd_close = dict(spd_open, order_id="993", side=SELL, offset="1", price=11.0)
+    closed_spd = czce.note_snapshot([spd_open, spd_close], 1.0, start + 1)
+    assert len(closed_spd) == 1 and closed_spd[0]["op"] == "close"
+    assert closed_spd[0]["side"] == "sell" and closed_spd[0]["qty"] == 20
+    assert closed_spd[0]["price"] == 11.0 and closed_spd[0]["offset"] == "1"
+
+    spc_line = (
+        "[2026-12-15 21:02:42 000 0850] <App> [0x00000011]<Rsp> QryOrder "
+        "[rx388][SPC c2701&cs2701][orderSysID:536871586][Status: 0][offset: 0][direc: 1]"
+        "[price: -248.00][total: 0][origa: 50][traded: 50][21:02:42][21:02:42][hf:1]"
+    )
+    spc_row = row_from_match(_QRY_ROW.search(spc_line), {"c2701": "DCE", "cs2701": "DCE"})
+    assert spc_row["instrument"] == "SPC c2701&cs2701"
+    assert spc_row["price"] == -248.0 and spc_row["side"] == SELL and spc_row["offset"] == OPEN
+    assert spc_row["exchange"] == "DCE" and spc_row["traded"] == 50
+    assert combo_legs("SPC c2701&cs2701") == ["c2701", "cs2701"]
+    assert product_of("SPC c2701&cs2701") == "c"
+
+    dce = Book(start)
+    dce.saw_before = True
+    dce.armed = True
+    dce.combo_baseline = False
+    spc_open = {
+        "order_id": "1586", "instrument": "SPC c2701&cs2701", "side": SELL, "offset": OPEN,
+        "hedge": "1", "status": "0", "original": 50, "traded": 50, "price": -248.0,
+        "when": "21:02:42", "exchange": "DCE",
+    }
+    opened_spc = dce.note_snapshot([spc_open], 1.0, start + 1)
+    assert len(opened_spc) == 1 and opened_spc[0]["op"] == "open" and opened_spc[0]["side"] == "sell"
+    assert opened_spc[0]["qty"] == 50 and opened_spc[0]["price"] == -248.0
+    assert opened_spc[0]["exchange"] == "DCE" and opened_spc[0]["offset"] == "0"
+    dce.mark_sent("spc-open", opened_spc[0])
+    dce.on_report("spc-open", 50, "0", "")
+    spc_close = dict(spc_open, order_id="1587", side=BUY, offset="1", price=-240.0, status="0", traded=50)
+    closed_spc = dce.note_snapshot([spc_open, spc_close], 1.0, start + 1)
+    assert len(closed_spc) == 1 and closed_spc[0]["op"] == "close" and closed_spc[0]["side"] == "buy"
+    assert closed_spc[0]["qty"] == 50 and closed_spc[0]["price"] == -240.0 and closed_spc[0]["offset"] == "1"
+    resting_spc = dict(spc_open, order_id="1580", status="3", traded=0, price=-255.0)
+    assert dce.note_snapshot([spc_open, spc_close, resting_spc], 1.0, start + 1) == []
+
+    for name in ("SP m2705&m2709", "SPC c2701&cs2701", "SPD FG704&FG705", "IPS CF701&CY701"):
+        assert is_combo(name)
+    ips_line = (
+        "[2026-12-15 21:10:01 000 0850] <App> [0x00000031]<Rsp> QryOrder "
+        "[rx388][IPS CF701&CY701][orderSysID:536880001][Status: 0][offset: 0][direc: 0]"
+        "[price: -500.00][total: 0][origa: 10][traded: 10][21:10:00][21:10:01][hf:1]"
+    )
+    ips_row = row_from_match(_QRY_ROW.search(ips_line), {"IPS CF701&CY701": "CZCE"})
+    assert ips_row["instrument"] == "IPS CF701&CY701"
+    assert ips_row["price"] == -500.0 and ips_row["side"] == BUY and ips_row["exchange"] == "CZCE"
+    assert combo_legs("IPS CF701&CY701") == ["CF701", "CY701"]
+    assert combo_legs("IPS FG701&SA701") == ["FG701", "SA701"]
+    assert combo_legs("IPS SF701&SM701") == ["SF701", "SM701"]
+    assert product_of("IPS CF701&CY701") == "cf"
+    night = time.struct_time((2026, 12, 11, 21, 30, 0, 4, 345, 0))
+    late = time.struct_time((2026, 12, 12, 0, 30, 0, 5, 346, 0))
+    assert tradable("IPS CF701&CY701", "CZCE", night)
+    assert not tradable("IPS CF701&CY701", "CZCE", late)
+
+    ips = Book(start)
+    ips.saw_before = True
+    ips.armed = True
+    ips.combo_baseline = False
+    ips_open = {
+        "order_id": "8001", "instrument": "IPS CF701&CY701", "side": BUY, "offset": OPEN,
+        "hedge": "1", "status": "0", "original": 10, "traded": 10, "price": -500.0,
+        "when": "21:10:01", "exchange": "CZCE",
+    }
+    opened_ips = ips.note_snapshot([ips_open], 1.0, start + 1)
+    assert len(opened_ips) == 1 and opened_ips[0]["op"] == "open" and opened_ips[0]["side"] == "buy"
+    assert opened_ips[0]["qty"] == 10 and opened_ips[0]["price"] == -500.0 and opened_ips[0]["exchange"] == "CZCE"
+    ips.mark_sent("ips-open", opened_ips[0])
+    ips.on_report("ips-open", 10, "0", "")
+    ips_close = dict(ips_open, order_id="8002", side=SELL, offset="1", price=-480.0)
+    closed_ips = ips.note_snapshot([ips_open, ips_close], 1.0, start + 1)
+    assert len(closed_ips) == 1 and closed_ips[0]["op"] == "close" and closed_ips[0]["side"] == "sell"
+    assert closed_ips[0]["qty"] == 10 and closed_ips[0]["price"] == -480.0 and closed_ips[0]["offset"] == "1"
     return True
 
 
