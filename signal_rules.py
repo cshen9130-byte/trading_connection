@@ -20,7 +20,7 @@ NAMES = {"CU": "铜", "AL": "铝", "ZN": "锌", "PB": "铅", "NI": "镍", "SN": 
 TICKS = {"CU": 10.0, "AL": 5.0, "ZN": 5.0, "PB": 5.0, "NI": 10.0, "SN": 10.0}
 MAX_LOTS = 100
 
-OPEN_LATE = timedelta(minutes=10)
+OPEN_LATE = timedelta(minutes=1)
 CLOSE_EARLY = timedelta(seconds=10)
 CLOSE_LATE = timedelta(seconds=2)
 PREP_OPEN = timedelta(seconds=180)
@@ -296,6 +296,42 @@ def market_price(side: str, bid: float, ask: float, tick: float) -> float | None
     if raw <= 0:
         return None
     return align_tick(raw, tick)
+
+
+def open_limit(side: str, bid: float, ask: float, tick: float) -> float | None:
+    """One tick through the live book. A buy lifts the ask. A sell hits the bid.
+
+    The last trade is not used. A last price behind the quote would leave the
+    order short of the market.
+    """
+    if tick <= 0:
+        return None
+    if side == "buy":
+        if not ask or float(ask) <= 0:
+            return None
+        return align_tick(float(ask) + float(tick), tick)
+    if side == "sell":
+        if not bid or float(bid) <= 0:
+            return None
+        return align_tick(float(bid) - float(tick), tick)
+    return None
+
+
+def crosses_book(side: str, price: float, bid: float, ask: float) -> bool:
+    """True when a resting open can still trade against the current book."""
+    try:
+        price = float(price)
+        bid = float(bid or 0)
+        ask = float(ask or 0)
+    except (TypeError, ValueError):
+        return False
+    if price <= 0:
+        return False
+    if side == "buy":
+        return ask > 0 and price + 1e-6 >= ask
+    if side == "sell":
+        return bid > 0 and price <= bid + 1e-6
+    return False
 
 
 def touch_price(side: str, bid: float, ask: float, last: float) -> float:

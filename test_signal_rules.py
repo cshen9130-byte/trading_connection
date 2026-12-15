@@ -27,9 +27,8 @@ def test_not_before_2100():
     assert rules.initial_open_allowed(datetime(2026, 12, 8, 20, 59, 59), open_at) is False
     assert rules.initial_open_allowed(datetime(2026, 12, 8, 21, 0, 0), open_at) is True
     assert rules.initial_open_allowed(datetime(2026, 12, 8, 21, 0, 2), open_at) is True
-    assert rules.initial_open_allowed(datetime(2026, 12, 8, 21, 9, 59), open_at) is True
-    assert rules.initial_open_allowed(datetime(2026, 12, 8, 21, 10, 0), open_at) is True
-    assert rules.initial_open_allowed(datetime(2026, 12, 8, 21, 10, 1), open_at) is False
+    assert rules.initial_open_allowed(datetime(2026, 12, 8, 21, 1, 0), open_at) is True
+    assert rules.initial_open_allowed(datetime(2026, 12, 8, 21, 1, 1), open_at) is False
 
 
 def test_session_starts_the_night_before():
@@ -93,6 +92,14 @@ def test_price_cap():
     assert rules.market_price("buy", 15545, 15550, 5) == 15550
     assert rules.market_price("sell", 0, 15550, 5) is None
     assert rules.market_price("buy", 15545, 0, 5) is None
+    assert rules.open_limit("buy", 23020, 23045, 5) == 23050
+    assert rules.open_limit("sell", 89820, 89840, 10) == 89810
+    assert rules.open_limit("buy", 23020, 0, 5) is None
+    assert rules.open_limit("sell", 0, 89840, 10) is None
+    assert rules.crosses_book("buy", 23050, 23020, 23045) is True
+    assert rules.crosses_book("buy", 23025, 23040, 23045) is False
+    assert rules.crosses_book("sell", 89810, 89820, 89840) is True
+    assert rules.crosses_book("sell", 89830, 89820, 89840) is False
 
 
 def test_history_is_not_replayed():
@@ -126,9 +133,9 @@ def test_launch_skips_a_repeat_and_a_miss():
     }
     assert rules.launch_action(run, datetime(2026, 12, 7, 20, 59, 59)) == "open"
     assert rules.launch_action(run, datetime(2026, 12, 7, 20, 0, 0)) is None
-    assert rules.launch_action(run, datetime(2026, 12, 7, 21, 5, 0)) == "open"
+    assert rules.launch_action(run, datetime(2026, 12, 7, 21, 0, 30)) == "open"
     missed = dict(run)
-    assert rules.launch_action(missed, datetime(2026, 12, 7, 21, 10, 1)) == "open-missed"
+    assert rules.launch_action(missed, datetime(2026, 12, 7, 21, 1, 1)) == "open-missed"
     done = dict(run)
     done["open_state"] = "sent"
     assert rules.launch_action(done, datetime(2026, 12, 7, 21, 0, 1)) is None

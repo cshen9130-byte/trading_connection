@@ -1,9 +1,13 @@
 # -*- coding: utf-8 -*-
 """Send one open or one close for a signal the desk already accepted.
 
-The process logs in during the minute before the clock, then either sends
-both legs together or sends nothing. The open may go out any time from
-21:00 through 21:10. After that the open is not sent.
+The process logs in during the minute before the clock. From 21:00 to 21:01
+both legs are priced through the live book: a buy is the ask plus one tick,
+a sell is the bid minus one tick. An order that has not filled in 3 seconds
+is cancelled and sent again at the new book. One leg may fill before the
+other. At 21:01, if either leg is still short of its target, the working
+orders are cancelled and any fills are closed. After 21:01 a new open is
+not sent. A close still goes out at 14:55.
 """
 from __future__ import annotations
 
@@ -462,8 +466,10 @@ def _filled(session: Session, plans: list[dict]) -> None:
             plan["filled"] = session.traded(plan["ref"])
 
 
-def _flatten(session: Session, plan: dict, feed: Feed) -> str:
-    qty = int(plan.get("filled") or 0)
+def _flatten(session: Session, plan: dict, feed: Feed, qty: int | None = None) -> str:
+    if qty is None:
+        qty = int(plan.get("filled") or 0)
+    qty = int(qty)
     if qty <= 0:
         return ""
     side = "sell" if plan["side"] == "buy" else "buy"
@@ -493,36 +499,128 @@ def _flatten(session: Session, plan: dict, feed: Feed) -> str:
     return "%s 单腿已平" % plan["instrument"]
 
 
-def _manage_open(session: Session, plans: list[dict], feed: Feed) -> str:
-    refs = [plan["ref"] for plan in plans]
-    session.wait_refs(refs, 3)
+# An open that has not filled by then is cancelled and sent at the new book.
+OPEN_CHASE = 3.0
+
+
+def _plan_filled(session: Session, plan: dict) -> int:
+    return sum(session.traded(ref) for ref in plan.get("refs") or [])
+
+
+def _live_open(session: Session, plan: dict) -> str | None:
+    for ref in reversed(plan.get("refs") or []):
+        if not session.finished(ref):
+            return ref
+    return None
+
+
+def _refresh_fills(session: Session, plans: list[dict]) -> None:
     for plan in plans:
-        if session.traded(plan["ref"]) < plan["lots"] and not session.finished(plan["ref"]):
-            session.cancel(plan["ref"])
-    session.wait_refs(refs, 2)
-    _filled(session, plans)
-    fills = [int(plan.get("filled") or 0) for plan in plans]
-    naked = (fills[0] == 0) != (fills[1] == 0)
+        plan["filled"] = _plan_filled(session, plan)
+
+
+def _stop_opens(session: Session, plans: list[dict]) -> None:
+    refs = []
+    for plan in plans:
+        live = _live_open(session, plan)
+        if live is None:
+            continue
+        session.cancel(live)
+        refs.append(live)
+    if refs:
+        session.wait_refs(refs, 2)
+
+
+def _chase_opens(session: Session, plans: list[dict], feed: Feed, deadline: datetime, cancel: Path, sent: bool, sent_path: Path) -> bool:
+    """Cancel a resting open and send the remainder at the current book."""
+    for plan in plans:
+        if _cancelled(cancel) or datetime.now() > deadline:
+            break
+        filled = _plan_filled(session, plan)
+        plan["filled"] = filled
+        left = int(plan["lots"]) - filled
+        if left <= 0:
+            continue
+        live = _live_open(session, plan)
+        if live is not None:
+            session.cancel(live)
+            session.wait_refs([live], 2)
+            if not session.finished(live):
+                continue
+            filled = _plan_filled(session, plan)
+            plan["filled"] = filled
+            left = int(plan["lots"]) - filled
+            if left <= 0 or datetime.now() > deadline or _cancelled(cancel):
+                continue
+        quote = _quote_ready(feed, plan["instrument"])
+        price = None
+        if quote is not None:
+            price = rules.open_limit(plan["side"], quote["bid"], quote["ask"], plan["tick"])
+        if price is None or left <= 0:
+            continue
+        if not sent:
+            sent_path.write_text("sent", encoding="utf-8")
+            sent = True
+        ref = session.send(plan["instrument"], plan["side"], tdapi.THOST_FTDC_OF_Open, price, left)
+        plan.setdefault("refs", []).append(ref)
+        plan["ref"] = ref
+    return sent
+
+
+def _finish_open(session: Session, plans: list[dict], feed: Feed) -> str:
+    """Keep the pair when both targets are filled. Otherwise flatten every fill."""
+    complete = all(int(plan["filled"]) >= int(plan["lots"]) for plan in plans)
     notes = []
-    if naked:
+    if not complete:
+        notes.append("到 21:01 未建满，撤单平仓")
         for plan in plans:
-            if plan["filled"]:
-                notes.append(_flatten(session, plan, feed))
-        return "；".join(note for note in notes if note) or "单腿已处理"
-    if any(plan["filled"] < plan["lots"] for plan in plans):
-        _replace_once(session, plans, tdapi.THOST_FTDC_OF_Open)
-        fills = [int(plan["filled"]) for plan in plans]
-        if (fills[0] == 0) != (fills[1] == 0):
-            for plan in plans:
-                if plan["filled"]:
-                    notes.append(_flatten(session, plan, feed))
+            filled = int(plan["filled"])
+            plan["kept"] = 0
+            if filled <= 0:
+                continue
+            note = _flatten(session, plan, feed, filled)
+            if note.endswith("单腿已平"):
+                note = "%s 平掉 %s 手" % (plan["instrument"], filled)
+            elif note:
+                plan["kept"] = filled
+            if note:
+                notes.append(note)
+    else:
+        for plan in plans:
+            plan["kept"] = int(plan["filled"])
     bits = []
     for plan in plans:
         side = "买" if plan["side"] == "buy" else "卖"
         bits.append("%s %s %s 手，成 %s" % (side, plan["instrument"], plan["lots"], plan["filled"]))
-    if notes:
-        bits.extend(notes)
+    bits.extend(notes)
     return "；".join(bit for bit in bits if bit)
+
+
+def _targets_met(plans: list[dict]) -> bool:
+    return all(int(plan["filled"]) >= int(plan["lots"]) for plan in plans)
+
+
+def _work_open(session: Session, plans: list[dict], feed: Feed, deadline: datetime, cancel: Path, sent_path: Path) -> tuple[str, bool]:
+    """Chase both legs until 21:01. A few seconds on one leg is left in place."""
+    sent = False
+    while datetime.now() <= deadline and not _cancelled(cancel):
+        _refresh_fills(session, plans)
+        if _targets_met(plans):
+            break
+        sent = _chase_opens(session, plans, feed, deadline, cancel, sent, sent_path)
+        slice_end = time.time() + OPEN_CHASE
+        while time.time() < slice_end and datetime.now() <= deadline and not _cancelled(cancel):
+            _refresh_fills(session, plans)
+            if _targets_met(plans):
+                break
+            time.sleep(0.05)
+        if _targets_met(plans):
+            break
+    _stop_opens(session, plans)
+    _refresh_fills(session, plans)
+    if not sent:
+        return "21:01 前没有可成交的盘口，未开仓", False
+    return _finish_open(session, plans, feed), True
 
 
 def _manage_close(session: Session, plans: list[dict]) -> str:
@@ -718,18 +816,29 @@ def execute(job: dict) -> dict:
             or not rules.initial_open_allowed(got_at, open_at)
             or not rules.initial_open_allowed(datetime.now(), open_at)
         ):
-            return {"ok": False, "sent": False, "finished": True, "detail": "21:10 前没有两腿行情，未开仓", "orders": []}
-        plans, why = _plans_from_quotes(_open_legs(signal), quotes)
-        if not plans:
-            return {"ok": False, "sent": False, "finished": True, "detail": why, "orders": []}
-        if not rules.initial_open_allowed(datetime.now(), open_at):
-            return {"ok": False, "sent": False, "finished": True, "detail": "已过 21:10 开仓窗口，未开仓", "orders": []}
-        sent_path.write_text("sent", encoding="utf-8")
-        _fire_pair(session, plans, tdapi.THOST_FTDC_OF_Open)
-        detail = _manage_open(session, plans, feed)
+            return {"ok": False, "sent": False, "finished": True, "detail": "21:01 前没有两腿行情，未开仓", "orders": []}
+        plans = []
+        for leg in _open_legs(signal):
+            plans.append(
+                {
+                    "instrument": leg["instrument"],
+                    "side": leg["side"],
+                    "lots": int(leg["lots"]),
+                    "tick": float(leg["tick"]),
+                    "refs": [],
+                    "filled": 0,
+                    "kept": 0,
+                }
+            )
+        detail, sent = _work_open(session, plans, feed, deadline, cancel, sent_path)
+        if not sent:
+            if _cancelled(cancel):
+                return {"ok": True, "sent": False, "cancelled": True, "detail": "开仓前已停下", "orders": []}
+            return {"ok": False, "sent": False, "finished": True, "detail": detail, "orders": []}
         orders = _describe(session)
-        full = all(int(plan["filled"]) >= int(plan["lots"]) for plan in plans)
-        return {"ok": full, "sent": True, "finished": True, "detail": detail, "orders": orders}
+        held = all(int(plan["kept"]) > 0 for plan in plans)
+        stuck = any(word in detail for word in ("还剩", "单腿还在", "平不掉"))
+        return {"ok": held and not stuck, "sent": True, "finished": True, "detail": detail, "orders": orders}
 
     legs, note = _close_legs(signal, positions)
     if not legs:
