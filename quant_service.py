@@ -34,7 +34,10 @@ EXECUTE = HERE / "signal_execute.py"
 CONFIGS = {
     "rx000": HERE / "congfig_rx000.txt",
     "rx222": HERE / "congfig_rx222.txt",
+    "rc20": HERE / "congfig_rc20.txt",
 }
+# These accounts trade the day signal themselves. rx222 does not copy them.
+SIGNAL_ACCOUNTS = frozenset({"rx000", "rc20"})
 # Starting multiple. rx000 stays at 4 until the desk applies a new one.
 SIGNAL_SCALE = {"rx000": 4}
 
@@ -512,7 +515,7 @@ def _source_of(run_id: str) -> str:
     if not run_id.startswith(prefix):
         return ""
     name = mirror_lots.account_name(run_id[len(prefix):])
-    if not name or name in ("rx000", "rx222"):
+    if not name or name == "rx222" or name in SIGNAL_ACCOUNTS:
         return ""
     if name not in mirror_lots.load_config()["sources"]:
         return ""
@@ -802,12 +805,12 @@ class Handler(BaseHTTPRequestHandler):
         account = str(body.get("account") or "")
         strategy = str(body.get("strategy") or "")
         if account not in CONFIGS:
-            return 400, {"ok": False, "error": "账户只能是 rx000 或 rx222"}
+            return 400, {"ok": False, "error": "账户只能是 %s" % "、".join(CONFIGS)}
         if strategy == "mirror":
             if account != "rx222":
                 return 400, {"ok": False, "error": "只有 rx222 跟别的账户"}
             source = mirror_lots.account_name(body.get("source"))
-            if not source or source in ("rx000", "rx222"):
+            if not source or source == "rx222" or source in SIGNAL_ACCOUNTS:
                 return 400, {"ok": False, "error": "这个账户不能跟"}
             existed = source in mirror_lots.load_config(force=True)["sources"]
             note = "" if existed else "%s 开始跟 %s" % (_stamp(), source)

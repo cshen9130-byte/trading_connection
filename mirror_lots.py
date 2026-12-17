@@ -22,6 +22,8 @@ MAX_DELAY = 30
 SOURCES = ("rx000", "rx388", "rx391", "rx313")
 # rx222 is the account that copies, so it is never a source.
 _NOT_A_SOURCE = frozenset({"rx222"})
+# rx000 and rc20 trade the day signal themselves. Their settings can still be updated.
+_OWN_SIGNAL = frozenset({"rx000", "rc20"})
 _ACCOUNT = re.compile(r"^[a-z][a-z0-9]{1,15}$")
 PATH = Path(__file__).resolve().parent / "runtime" / "mirror.json"
 
@@ -256,9 +258,9 @@ def update_source(source: str, note: str = "", **fields) -> dict:
 
 
 def add_source(source: str, note: str = "") -> dict:
-    """Remember one more account for rx222 to copy. rx000 and rx222 are refused."""
+    """Remember one more account for rx222 to copy. rx000, rc20, and rx222 are refused."""
     source = account_name(source)
-    if not source or source in _NOT_A_SOURCE or source == "rx000":
+    if not source or source in _NOT_A_SOURCE or source in _OWN_SIGNAL:
         raise ValueError(source or "bad account")
     return update_source(source, note=note)
 

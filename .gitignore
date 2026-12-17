@@ -3,6 +3,7 @@ RH_risk_client_info.txt
 congfig.txt
 congfig_rx000.txt
 congfig_rx222.txt
+congfig_rc20.txt
 ctpdemo.txt
 sshkey.txt
 .env
@@ -15,6 +16,7 @@ sshkey.txt
 __pycache__/
 *.pyc
 flow/
+flow_rc20/
 runtime/
 
 # Vendor CTP / Ronghang binaries and SDK drops
@@ -23,6 +25,7 @@ runtime/
 *.zip
 *.pyd
 vnpy_rohon_api/
+_rc20_ctp/
 20230913_traderapi64_se_windows/
 20261103_traderapi64_se_windows/
 v6.7.13_20260225_trader/
