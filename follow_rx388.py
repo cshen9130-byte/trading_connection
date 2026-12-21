@@ -310,6 +310,57 @@ def net_key(instrument, side, hedge):
     return "%s|%s|%s" % (instrument, side, hedge)
 
 
+FLIP_STATE = os.path.join(ROOT, "runtime", "close_flip_m.json")
+FOLLOWED_SPREAD = "SP m2705&m2709"
+
+
+def flip_done():
+    """True after rx222 has been flipped onto the copied m2705/m2709 side."""
+    try:
+        with open(FLIP_STATE, "r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except (OSError, json.JSONDecodeError, TypeError):
+        return False
+    return bool(payload.get("done"))
+
+
+def spread_leg_held(combo_side, legs, instrument):
+    """Side of this spread leg. A buy of SP m2705&m2709 is long m2705 and short m2709."""
+    if instrument not in legs or len(legs) != 2:
+        return ""
+    if combo_side == BUY:
+        return BUY if instrument == legs[0] else SELL
+    if combo_side == SELL:
+        return SELL if instrument == legs[0] else BUY
+    return ""
+
+
+def cover_key(net, instrument, held, hedge):
+    """Net key a close reduces. A leg close can reduce the spread that opened it."""
+    direct = net_key(instrument, held, hedge)
+    if int((net or {}).get(direct) or 0) > 0:
+        return direct
+    found = []
+    for key, qty in (net or {}).items():
+        if int(qty or 0) <= 0:
+            continue
+        parts = str(key).split("|")
+        if len(parts) != 3 or parts[2] != str(hedge or "1"):
+            continue
+        combo, side = parts[0], parts[1]
+        if spread_leg_held(side, combo_legs(combo), instrument) == held:
+            found.append(key)
+    if len(found) == 1:
+        return found[0]
+    return direct
+
+
+def holds_followed_spread(action):
+    instrument = str((action or {}).get("instrument") or "")
+    key = str((action or {}).get("key") or "")
+    return instrument == FOLLOWED_SPREAD or key.startswith(FOLLOWED_SPREAD + "|")
+
+
 def ctp_offset(offset, exchange):
     if offset == OPEN:
         return "0"
@@ -740,7 +791,10 @@ class Book:
             if net_key(row.get("instrument"), row.get("side") if row.get("offset") == OPEN else opposite(row.get("side")), row.get("hedge")) == key:
                 total += int(row.get("cut_reserved") or 0)
             held = row.get("side") if row.get("offset") != OPEN else None
-            if held and net_key(row.get("instrument"), opposite(row.get("side")), row.get("hedge")) == key:
+            close_key = row.get("cover_key") or (
+                net_key(row.get("instrument"), opposite(row.get("side")), row.get("hedge")) if held else ""
+            )
+            if held and close_key == key:
                 total += int(row.get("close_reserved") or 0)
         return total
 
@@ -917,7 +971,8 @@ class Book:
             total += int(row.get("cut_reserved") or 0) if net_key(row.get("instrument"), row.get("side"), row.get("hedge")) == key and row.get("offset") == OPEN else 0
             if row.get("offset") != OPEN:
                 held = opposite(row.get("side"))
-                if net_key(row.get("instrument"), held, row.get("hedge")) == key:
+                close_key = row.get("cover_key") or net_key(row.get("instrument"), held, row.get("hedge"))
+                if close_key == key:
                     total += int(row.get("close_reserved") or 0)
         return total
 
@@ -925,7 +980,8 @@ class Book:
         target = target_lots(row["status"], row["original"], row["traded"])
         ready = self._note_target(row, target, mono, wall)
         held = opposite(row["side"])
-        key = net_key(row["instrument"], held, row["hedge"])
+        key = cover_key(self.net, row["instrument"], held, row["hedge"])
+        row["cover_key"] = key
         room = int(self.net.get(key) or 0) - self._close_load(key)
         opening = self._opening(key)
         if room <= 0 and opening <= 0 and int(row["close_filled"]) == 0 and int(row["close_reserved"]) == 0:
@@ -938,6 +994,8 @@ class Book:
         if take <= 0:
             return []
         action = self._reserve_close(row, take, "close")
+        if action:
+            action["key"] = key
         return [action] if action else []
 
     def _opening(self, key):
@@ -1223,6 +1281,14 @@ class Strategy:
         when = time.localtime(wall)
         if not tradable(action["instrument"], action["exchange"], when):
             self._once(action["source"], "hours", "wait %s, session closed" % action["instrument"])
+            return False
+        if action.get("op") == "close" and holds_followed_spread(action) and not flip_done():
+            self._once(
+                action.get("source") or "",
+                "flip-close",
+                "%s close of %s waits until rx222 m2705/m2709 is flipped to the copied side"
+                % (self.source, action.get("instrument")),
+            )
             return False
         return True
 
@@ -1853,6 +1919,40 @@ def self_check():
     closed_ips = ips.note_snapshot([ips_open, ips_close], 1.0, start + 1)
     assert len(closed_ips) == 1 and closed_ips[0]["op"] == "close" and closed_ips[0]["side"] == "sell"
     assert closed_ips[0]["qty"] == 10 and closed_ips[0]["price"] == -480.0 and closed_ips[0]["offset"] == "1"
+
+    spread_net = {net_key(FOLLOWED_SPREAD, BUY, "1"): 50}
+    assert cover_key(spread_net, FOLLOWED_SPREAD, BUY, "1") == net_key(FOLLOWED_SPREAD, BUY, "1")
+    assert cover_key(spread_net, "m2705", BUY, "1") == net_key(FOLLOWED_SPREAD, BUY, "1")
+    assert cover_key(spread_net, "m2709", SELL, "1") == net_key(FOLLOWED_SPREAD, BUY, "1")
+    assert cover_key(spread_net, "m2705", SELL, "1") == net_key("m2705", SELL, "1")
+    close_spread = Book(start)
+    close_spread.saw_before = True
+    close_spread.armed = True
+    close_spread.combo_baseline = False
+    close_spread.net[net_key(FOLLOWED_SPREAD, BUY, "1")] = 50
+    spread_exit = {
+        "order_id": "501", "instrument": FOLLOWED_SPREAD, "side": SELL, "offset": "1",
+        "hedge": "1", "status": "0", "original": 50, "traded": 50, "price": -120.0,
+        "when": "22:00:00", "exchange": "DCE",
+    }
+    copied_exit = close_spread.note_snapshot([spread_exit], 1.0, start + 1)
+    if not copied_exit:
+        copied_exit = close_spread.note_clock(1.0, start + 1)
+    assert len(copied_exit) == 1 and copied_exit[0]["op"] == "close" and copied_exit[0]["side"] == "sell"
+    assert copied_exit[0]["qty"] == 50 and copied_exit[0]["instrument"] == FOLLOWED_SPREAD
+    leg_exit = Book(start)
+    leg_exit.saw_before = True
+    leg_exit.armed = True
+    leg_exit.net[net_key(FOLLOWED_SPREAD, BUY, "1")] = 50
+    close_leg = {
+        "order_id": "502", "instrument": "m2705", "side": SELL, "offset": "1",
+        "hedge": "1", "status": "0", "original": 50, "traded": 50, "price": 2970.0,
+        "when": "22:00:00", "exchange": "DCE",
+    }
+    assert leg_exit.note_snapshot([close_leg], 1.0, start + 1) == []
+    copied_leg = leg_exit.note_clock(2.0, start + 2)
+    assert len(copied_leg) == 1 and copied_leg[0]["instrument"] == "m2705" and copied_leg[0]["qty"] == 50
+    assert copied_leg[0]["key"] == net_key(FOLLOWED_SPREAD, BUY, "1")
     return True
 
 

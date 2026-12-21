@@ -345,11 +345,25 @@ def close_still_crossing(side, limit, bid, ask):
     return False
 
 
-def side_en(side):
-    if side == BUY:
+def order_side(side):
+    """Buy or sell for an order sent to the exchange.
+
+    This process names the sides 买 and 卖. The account-follow books pass
+    0 and 1, and the market path passes buy and sell. Any of those must
+    keep the same direction. An unknown side is rejected by the caller.
+    """
+    text = str(side or "").strip()
+    if text in (BUY, "0", "buy", "Buy", "BUY"):
         return "buy"
-    if side == SELL:
+    if text in (SELL, "1", "sell", "Sell", "SELL"):
         return "sell"
+    return ""
+
+
+def side_en(side):
+    mapped = order_side(side)
+    if mapped:
+        return mapped
     return str(side)
 
 
@@ -594,7 +608,12 @@ class Trader(tdapi.CThostFtdcTraderSpi):
         req.ExchangeID = exchange
         req.OrderRef = ref
         req.OrderPriceType = tdapi.THOST_FTDC_OPT_LimitPrice
-        req.Direction = tdapi.THOST_FTDC_D_Buy if side == BUY else tdapi.THOST_FTDC_D_Sell
+        mapped = order_side(side)
+        if mapped not in ("buy", "sell"):
+            log("rx222 insert refused, bad side %s %s ref=%s" % (instrument, side, ref))
+            self._mark(ref, status="rejected", message="bad side")
+            return ref, -1
+        req.Direction = tdapi.THOST_FTDC_D_Buy if mapped == "buy" else tdapi.THOST_FTDC_D_Sell
         req.CombOffsetFlag = offset
         req.CombHedgeFlag = hedge
         req.LimitPrice = float(price)
@@ -639,7 +658,12 @@ class Trader(tdapi.CThostFtdcTraderSpi):
         req.ExchangeID = exchange
         req.OrderRef = ref
         req.OrderPriceType = price_type
-        req.Direction = tdapi.THOST_FTDC_D_Buy if side == "buy" else tdapi.THOST_FTDC_D_Sell
+        mapped = order_side(side)
+        if mapped not in ("buy", "sell"):
+            log("rx222 market refused, bad side %s %s ref=%s" % (instrument, side, ref))
+            self._mark(ref, status="rejected", message="bad side")
+            return ref, -1
+        req.Direction = tdapi.THOST_FTDC_D_Buy if mapped == "buy" else tdapi.THOST_FTDC_D_Sell
         req.CombOffsetFlag = offset
         req.CombHedgeFlag = hedge
         req.LimitPrice = 0.0
@@ -654,7 +678,7 @@ class Trader(tdapi.CThostFtdcTraderSpi):
         ret = self.api.ReqOrderInsert(req, self.next_id())
         log(
             "rx222 market %s %s %s vol=%s ref=%s ret=%s style=%s"
-            % (instrument, side, offset, volume, ref, ret, price_type)
+            % (instrument, mapped, offset, volume, ref, ret, price_type)
         )
         if ret != 0:
             self._mark(ref, status="rejected", message="ret=%s" % ret)
@@ -2184,6 +2208,16 @@ def main():
         raise SystemExit("spread buy check failed")
     if not ticks_better(SELL, 93880, 93910, 10) or ticks_better(SELL, 93880, 93900, 10):
         raise SystemExit("spread sell check failed")
+    if (
+        order_side("0") != "buy"
+        or order_side("1") != "sell"
+        or order_side("buy") != "buy"
+        or order_side("sell") != "sell"
+        or order_side(BUY) != "buy"
+        or order_side(SELL) != "sell"
+        or order_side("") != ""
+    ):
+        raise SystemExit("side map check failed")
     if seconds_apart(clock_seconds("14:22:57"), clock_seconds("14:23:00")) != 3:
         raise SystemExit("pair window check failed")
     thursday = time.struct_time((2026, 12, 10, 15, 38, 0, 3, 344, 0))
