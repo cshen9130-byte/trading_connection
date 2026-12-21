@@ -1,0 +1,45 @@
+feature,view,side,n,exact,exact_p,hit_days
+spot_prem_chg,high,short_view,19,3,0.024064529835341734,11-24 11-30 12-03
+warrant_chg_5,low,long_view,19,2,0.13083674058272268,12-09 12-16
+import_window,high,short_view,19,2,0.13083674058272268,11-24 12-03
+warrant_chg,low,long_view,19,1,0.4748805307687283,12-16
+warrant_chg,high,short_view,19,1,0.4748805307687283,11-24
+warrant_chg_5,high,short_view,19,1,0.4748805307687283,11-30
+oi_share,high,short_view,19,1,0.4748805307687283,11-24
+oi_2701_chg_5,low,short_view,19,1,0.4748805307687283,12-03
+skew_rr,low,short_view,19,1,0.4748805307687283,12-03
+spot_prem_chg,high,long_view,19,1,0.4748805307687283,12-16
+import_window,low,long_view,19,1,0.4748805307687283,12-16
+import_window,high,long_view,19,1,0.4748805307687283,12-09
+lead_day,high,long_view,14,1,0.37787965450790195,12-16
+lead_day,high,short_view,14,1,0.37787965450790195,12-03
+close_vwap,low,short_view,13,1,0.35642722880127786,12-03
+warrant_chg,low,short_view,19,0,1.0,
+warrant_chg,high,long_view,19,0,1.0,
+warrant_chg_5,low,short_view,19,0,1.0,
+warrant_chg_5,high,long_view,19,0,1.0,
+oi_share,low,long_view,19,0,1.0,
+oi_share,low,short_view,19,0,1.0,
+oi_share,high,long_view,19,0,1.0,
+oi_2701_chg_5,low,long_view,19,0,1.0,
+oi_2701_chg_5,high,long_view,19,0,1.0,
+oi_2701_chg_5,high,short_view,19,0,1.0,
+broker_net_chg,low,long_view,19,0,1.0,
+broker_net_chg,low,short_view,19,0,1.0,
+broker_net_chg,high,long_view,19,0,1.0,
+broker_net_chg,high,short_view,19,0,1.0,
+skew_rr,low,long_view,19,0,1.0,
+skew_rr,high,long_view,19,0,1.0,
+skew_rr,high,short_view,19,0,1.0,
+spot_prem_chg,low,long_view,19,0,1.0,
+spot_prem_chg,low,short_view,19,0,1.0,
+import_window,low,short_view,19,0,1.0,
+lead_day,low,long_view,14,0,1.0,
+lead_day,low,short_view,14,0,1.0,
+night_rel,low,long_view,13,0,1.0,
+night_rel,low,short_view,13,0,1.0,
+night_rel,high,long_view,13,0,1.0,
+night_rel,high,short_view,13,0,1.0,
+close_vwap,low,long_view,13,0,1.0,
+close_vwap,high,long_view,13,0,1.0,
+close_vwap,high,short_view,13,0,1.0,

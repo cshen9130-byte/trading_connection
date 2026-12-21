@@ -1,0 +1,49 @@
+feature,direction,n,exact,exact_p,unordered,long,within,within_n,within_p,hit_days,factor
+warrant_chg,low_long,19,3,0.024064529835341734,4,9,14,19,0.0317840576171875,11-24 11-26 12-16,warrant
+warrant_chg_5,low_long,19,3,0.024064529835341734,5,5,11,19,0.3238029479980469,12-10 12-11 12-16,warrant
+warrant_chg_pct,low_long,19,2,0.13083674058272268,3,5,16,19,0.0022125244140625,12-10 12-11,warrant
+import_window,low_long,19,2,0.13083674058272268,3,5,10,19,0.5,11-24 12-03,import
+spot_vs_import,low_long,19,2,0.13083674058272268,3,5,10,19,0.5,11-24 12-03,import
+top5_long_share,high_long,19,2,0.13083674058272268,3,3,9,19,0.6761970520019531,11-30 12-17,broker
+lead_day,high_long,14,2,0.07754569461516495,2,6,9,14,0.21197509765625,12-14 12-17,session
+warrant_chg_5,high_long,19,2,0.13083674058272268,5,4,8,19,0.8203582763671875,12-07 12-08,warrant
+oi_2701_chg_5,high_long,19,1,0.4748805307687283,1,3,13,19,0.08353424072265625,12-01,roll
+pc_atm,low_long,19,1,0.4748805307687283,1,5,13,19,0.08353424072265625,12-17,option
+oi_2701_chg_1,high_long,19,1,0.4748805307687283,1,5,11,19,0.3238029479980469,12-04,roll
+broker_net,high_long,19,1,0.4748805307687283,1,5,10,19,0.5,11-30,broker
+broker_net_share,high_long,19,1,0.4748805307687283,1,5,10,19,0.5,11-30,broker
+top5_long_share,low_long,19,1,0.4748805307687283,3,4,10,19,0.5,12-15,broker
+import_window,high_long,19,1,0.4748805307687283,3,3,9,19,0.6761970520019531,12-09,import
+spot_vs_import,high_long,19,1,0.4748805307687283,3,3,9,19,0.6761970520019531,12-09,import
+oi_share_chg,low_long,19,1,0.4748805307687283,1,5,9,19,0.6761970520019531,12-07,roll
+warrant,high_long,19,1,0.4748805307687283,1,3,8,19,0.8203582763671875,12-04,warrant
+import_window_chg,low_long,19,1,0.4748805307687283,1,3,7,19,0.9164657592773438,12-01,import
+close_vwap,high_long,13,1,0.35642722880127786,1,3,7,13,0.5,12-17,session
+warrant_chg,high_long,19,1,0.4748805307687283,4,1,5,19,0.9903945922851562,12-07,warrant
+lead_night,high_long,13,1,0.35642722880127786,1,2,4,13,0.953857421875,12-03,session
+warrant_chg_pct,high_long,19,1,0.4748805307687283,3,1,3,19,0.9996356964111328,12-07,warrant
+night_ret,low_long,13,1,0.35642722880127786,1,1,3,13,0.98876953125,12-07,session
+night_rel,low_long,13,1,0.35642722880127786,1,1,3,13,0.98876953125,12-07,session
+oi_share,low_long,19,0,1.0,0,2,13,19,0.08353424072265625,,roll
+import_window_chg,high_long,19,0,1.0,1,3,12,19,0.1796417236328125,,import
+warrant,low_long,19,0,1.0,1,3,11,19,0.3238029479980469,,warrant
+spot_prem,low_long,19,0,1.0,0,3,10,19,0.5,,spot
+spot_prem_chg,low_long,19,0,1.0,0,2,10,19,0.5,,spot
+oi_share_chg,high_long,19,0,1.0,1,3,10,19,0.5,,roll
+broker_net_chg,high_long,19,0,1.0,0,4,10,19,0.5,,broker
+skew_rr,high_long,19,0,1.0,0,3,10,19,0.5,,option
+night_ret,high_long,13,0,1.0,1,3,10,13,0.046142578125,,session
+night_rel,high_long,13,0,1.0,1,3,10,13,0.046142578125,,session
+spot_prem,high_long,19,0,1.0,0,4,9,19,0.6761970520019531,,spot
+spot_prem_chg,high_long,19,0,1.0,0,4,9,19,0.6761970520019531,,spot
+broker_net,low_long,19,0,1.0,1,1,9,19,0.6761970520019531,,broker
+broker_net_chg,low_long,19,0,1.0,0,2,9,19,0.6761970520019531,,broker
+broker_net_share,low_long,19,0,1.0,1,3,9,19,0.6761970520019531,,broker
+skew_rr,low_long,19,0,1.0,0,2,9,19,0.6761970520019531,,option
+lead_night,low_long,13,0,1.0,1,4,9,13,0.1334228515625,,session
+oi_2701_chg_1,low_long,19,0,1.0,1,2,8,19,0.8203582763671875,,roll
+oi_share,high_long,19,0,1.0,0,5,6,19,0.9682159423828125,,roll
+oi_2701_chg_5,low_long,19,0,1.0,1,1,6,19,0.9682159423828125,,roll
+pc_atm,high_long,19,0,1.0,1,2,6,19,0.9682159423828125,,option
+close_vwap,low_long,13,0,1.0,1,1,6,13,0.70947265625,,session
+lead_day,low_long,14,0,1.0,2,1,5,14,0.91021728515625,,session

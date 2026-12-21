@@ -1,0 +1,30 @@
+factor,feature,long_lower,n
+1 gap,gap_1,9,18
+1 gap,gap_3,6,19
+2 basis,basis,9,19
+3 curve,curve,9,19
+4 inventory,inv_chg_1,16,19
+4 inventory,inv_chg_5,11,19
+4 inventory,inv_vs_20,13,19
+5 relative strength,cc_1,4,19
+5 relative strength,cc_5,12,19
+5 relative strength,cc_10,14,19
+5 relative strength,cc_20,10,19
+6 technical,rsi_14,12,19
+6 technical,ma_20,11,19
+6 technical,range_20,9,19
+7 5-minute trend,trend_5m,7,14
+7 5-minute trend,day_ret,5,19
+8 horizon return,ret_5m,8,14
+8 horizon return,ret_15m,10,14
+8 horizon return,ret_1h,6,14
+8 horizon return,ret_4h,8,14
+8 horizon return,cc_1,4,19
+9 volatility,vol_1h,7,14
+9 volatility,vol_day,7,14
+9 volatility,vol_sess,7,14
+9 volatility,vol_5,9,19
+9 volatility,vol_20,10,19
+10 implied vol,iv,10,19
+10 implied vol,iv_chg_1,10,19
+10 implied vol,iv_minus_rv,9,19

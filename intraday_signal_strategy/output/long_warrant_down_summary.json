@@ -1,0 +1,17 @@
+{
+  "long_down": 16,
+  "long_up": 2,
+  "long_flat": 1,
+  "short_down": 11,
+  "short_up": 7,
+  "short_flat": 1,
+  "mean_base": 0.6929824561403508,
+  "expected": 13.166666666666666,
+  "p": 0.0871990415367526,
+  "keep_n": 11,
+  "keep_down": 8,
+  "keep_expected": 7.666666666666666,
+  "keep_p": 0.5574702789208962,
+  "most_down_hits": 5,
+  "expected_rank1": 3.1666666666666656
+}

@@ -1,0 +1,41 @@
+{
+  "teacher_short": 11,
+  "teacher_long": 7,
+  "teacher_pair": 5,
+  "free_pair": 2,
+  "partner_given_true_short": 7,
+  "copper_short_days": 5,
+  "copper_short_rule_days": 5,
+  "sensitivity": [
+    {
+      "cutoff": 0.06,
+      "match_copper_short": 19,
+      "pred_days": 5
+    },
+    {
+      "cutoff": 0.1,
+      "match_copper_short": 19,
+      "pred_days": 5
+    },
+    {
+      "cutoff": 0.2,
+      "match_copper_short": 19,
+      "pred_days": 5
+    },
+    {
+      "cutoff": 0.4,
+      "match_copper_short": 19,
+      "pred_days": 5
+    },
+    {
+      "cutoff": 0.5,
+      "match_copper_short": 17,
+      "pred_days": 3
+    }
+  ],
+  "baselines": {
+    "pair": "1/30",
+    "short": "1/6",
+    "long": "1/6"
+  }
+}

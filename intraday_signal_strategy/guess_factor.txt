@@ -1,0 +1,10 @@
+1. yesterday gap up/down
+2. future - spot
+3. the structure of same product different contract
+4. inventory
+5. relative strength among products
+6. technical analysis of each product
+7. last day 5 minute trend of each product
+8. each product different time period return, 5min, 15min, 1hour,4hour,1day
+9. each product different time period volatility
+10. the option implied volatility of each product 

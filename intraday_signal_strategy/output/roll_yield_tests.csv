@@ -1,0 +1,5 @@
+sample,definition,n,long_gt_short,sign_p,long_upper,short_lower,mean_diff,t_p_greater
+all,2701_over_2702,19,9,0.6762,7,10,0.000943,0.4152
+no_copper,2701_over_2702,11,7,0.2744,,,
+all,main_over_next,19,9,0.6762,10,10,0.000838,0.4258
+all,nearest_liquid_over_next,19,10,0.5000,8,12,-0.000233,0.5141

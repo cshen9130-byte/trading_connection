@@ -1,0 +1,15 @@
+{
+  "signals": 19,
+  "chance_exact": 0.033333,
+  "extreme_rules": 48,
+  "best_exact": 3,
+  "best_rules": ["warrant_chg low_long", "warrant_chg_5 low_long"],
+  "permutation_draws": 4000,
+  "permutation_seed": 20261221,
+  "share_of_shuffled_labels_with_best_at_least_3": 0.5985,
+  "mean_best_on_shuffled_labels": 2.722,
+  "hedge_rules": 44,
+  "best_hedge_exact": 3,
+  "share_of_shuffled_labels_with_hedge_best_at_least_3": 0.4445,
+  "lme_1500_2030": "unscored: historical minute series for 24 Nov to 18 Dec was not available"
+}
