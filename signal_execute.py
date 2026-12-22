@@ -7,7 +7,12 @@ a sell is the bid minus one tick. An order that has not filled in 3 seconds
 is cancelled and sent again at the new book. One leg may fill before the
 other. At 21:01, if either leg is still short of its target, the working
 orders are cancelled and any fills are closed. After 21:01 a new open is
-not sent. A close still goes out at 14:55.
+not sent. Every close, including the 14:55 close and a 21:01 flatten of
+an unfinished open, is a SHFE market IOC with a protection price. If that
+market order is rejected, the same close retries as a five-level IOC. The
+14:55 close keeps retrying until the legs are flat or 15:00. Tonight the
+same open login starts the leftover SN2702 close at 21:00 together with
+the ZN/PB open, so both can trade at once on one account.
 """
 from __future__ import annotations
 
@@ -27,6 +32,15 @@ from query_balance import decode_text, load_config, rsp_message
 import signal_rules as rules
 
 HERE = Path(__file__).resolve().parent
+# SHFE futures market orders cannot exceed 60 lots. Limit opens can.
+MARKET_MAX_LOTS = 60
+# Today's missed SN close is still open. Tonight's ZN/PB open uses the same
+# account login, so this worker closes that leftover short in parallel from 21:00.
+LEFTOVER_SN_DATE = "2026-12-23"
+LEFTOVER_SN = "sn2702"
+LEFTOVER_SN_TICK = 10.0
+LEFTOVER_SN_CAP = {"rx000": 8, "rc20": 6}
+LEFTOVER_SN_STOP = datetime(2026, 12, 23, 1, 0, 0)
 
 
 def _result(path: Path, payload: dict) -> None:
@@ -79,6 +93,8 @@ class Session(tdapi.CThostFtdcTraderSpi):
         self.api = api
         self.cfg = cfg
         self.lock = threading.Lock()
+        self.api_lock = threading.RLock()
+        self.query_lock = threading.Lock()
         self.logged_in = threading.Event()
         self.settlement_ok = threading.Event()
         self.position_event = threading.Event()
@@ -91,12 +107,14 @@ class Session(tdapi.CThostFtdcTraderSpi):
         self.positions = []
 
     def next_id(self) -> int:
-        self.request_id += 1
-        return self.request_id
+        with self.api_lock:
+            self.request_id += 1
+            return self.request_id
 
     def next_ref(self) -> str:
-        self.order_ref += 1
-        return str(self.order_ref)
+        with self.api_lock:
+            self.order_ref += 1
+            return str(self.order_ref)
 
     def OnFrontConnected(self):
         req = tdapi.CThostFtdcReqAuthenticateField()
@@ -104,7 +122,8 @@ class Session(tdapi.CThostFtdcTraderSpi):
         req.UserID = self.cfg["userid"]
         req.AppID = self.cfg["appid"]
         req.AuthCode = self.cfg["auth_code"]
-        self.api.ReqAuthenticate(req, self.next_id())
+        with self.api_lock:
+            self.api.ReqAuthenticate(req, self.next_id())
 
     def OnFrontDisconnected(self, reason):
         self.login_error = "交易前置断开 %s" % reason
@@ -120,7 +139,8 @@ class Session(tdapi.CThostFtdcTraderSpi):
         req.BrokerID = self.cfg["broker_id"]
         req.UserID = self.cfg["userid"]
         req.Password = self.cfg["password"]
-        self.api.ReqUserLogin(req, self.next_id())
+        with self.api_lock:
+            self.api.ReqUserLogin(req, self.next_id())
 
     def OnRspUserLogin(self, field, info, request_id, is_last):
         error_id, message = rsp_message(info)
@@ -189,6 +209,7 @@ class Session(tdapi.CThostFtdcTraderSpi):
                 "direction": name,
                 "position": int(position.Position),
                 "today": int(position.TodayPosition),
+                "yd": int(position.YdPosition),
                 "hedge": hedge,
             }
             with self.lock:
@@ -215,24 +236,27 @@ class Session(tdapi.CThostFtdcTraderSpi):
         req = tdapi.CThostFtdcSettlementInfoConfirmField()
         req.BrokerID = self.cfg["broker_id"]
         req.InvestorID = self.cfg["userid"]
-        self.api.ReqSettlementInfoConfirm(req, self.next_id())
+        with self.api_lock:
+            self.api.ReqSettlementInfoConfirm(req, self.next_id())
 
     def query_positions(self) -> list[dict]:
-        time.sleep(1.0)
-        self.position_event.clear()
-        with self.lock:
-            self.positions.clear()
-        req = tdapi.CThostFtdcQryInvestorPositionField()
-        req.BrokerID = self.cfg["broker_id"]
-        req.InvestorID = self.cfg["userid"]
-        ret = self.api.ReqQryInvestorPosition(req, self.next_id())
-        if ret != 0 or not self.position_event.wait(8):
-            raise RuntimeError("持仓查询没有返回")
-        if self.login_error:
-            raise RuntimeError(self.login_error)
-        with self.lock:
-            rows = list(self.positions)
-        return [row for row in rows if row.get("hedge") in ("", "1", tdapi.THOST_FTDC_HF_Speculation)]
+        with self.query_lock:
+            time.sleep(1.0)
+            self.position_event.clear()
+            with self.lock:
+                self.positions.clear()
+            req = tdapi.CThostFtdcQryInvestorPositionField()
+            req.BrokerID = self.cfg["broker_id"]
+            req.InvestorID = self.cfg["userid"]
+            with self.api_lock:
+                ret = self.api.ReqQryInvestorPosition(req, self.next_id())
+            if ret != 0 or not self.position_event.wait(8):
+                raise RuntimeError("持仓查询没有返回")
+            if self.login_error:
+                raise RuntimeError(self.login_error)
+            with self.lock:
+                rows = list(self.positions)
+            return [row for row in rows if row.get("hedge") in ("", "1", tdapi.THOST_FTDC_HF_Speculation)]
 
     def send(self, instrument, side, offset, price, volume) -> str:
         ref = self.next_ref()
@@ -267,7 +291,53 @@ class Session(tdapi.CThostFtdcTraderSpi):
         req.ForceCloseReason = tdapi.THOST_FTDC_FCC_NotForceClose
         req.IsAutoSuspend = 0
         req.UserForceClose = 0
-        ret = self.api.ReqOrderInsert(req, self.next_id())
+        with self.api_lock:
+            ret = self.api.ReqOrderInsert(req, self.next_id())
+        if ret != 0:
+            self._mark(ref, status="rejected", message="ret=%s" % ret)
+        return ref
+
+    def send_close_ioc(self, instrument, side, offset, volume, style="market", protect=0.0) -> str:
+        """Close with SHFE market IOC, or five-level IOC if market is rejected."""
+        if offset == tdapi.THOST_FTDC_OF_Open:
+            raise RuntimeError("close refused an open offset")
+        ref = self.next_ref()
+        price_type = tdapi.THOST_FTDC_OPT_AnyPrice if style == "market" else tdapi.THOST_FTDC_OPT_FiveLevelPrice
+        limit_price = float(protect) if style == "market" else 0.0
+        with self.lock:
+            self.orders[ref] = {
+                "instrument": instrument,
+                "side": side,
+                "offset": offset,
+                "price": limit_price,
+                "volume": int(volume),
+                "status": "sending",
+                "traded": 0,
+                "message": "",
+                "style": style,
+            }
+        req = tdapi.CThostFtdcInputOrderField()
+        req.BrokerID = self.cfg["broker_id"]
+        req.InvestorID = self.cfg["userid"]
+        req.UserID = self.cfg["userid"]
+        req.InstrumentID = instrument
+        req.ExchangeID = "SHFE"
+        req.OrderRef = ref
+        req.OrderPriceType = price_type
+        req.Direction = tdapi.THOST_FTDC_D_Buy if side == "buy" else tdapi.THOST_FTDC_D_Sell
+        req.CombOffsetFlag = offset
+        req.CombHedgeFlag = tdapi.THOST_FTDC_HF_Speculation
+        req.LimitPrice = limit_price
+        req.VolumeTotalOriginal = int(volume)
+        req.TimeCondition = tdapi.THOST_FTDC_TC_IOC
+        req.VolumeCondition = tdapi.THOST_FTDC_VC_AV
+        req.MinVolume = 1
+        req.ContingentCondition = tdapi.THOST_FTDC_CC_Immediately
+        req.ForceCloseReason = tdapi.THOST_FTDC_FCC_NotForceClose
+        req.IsAutoSuspend = 0
+        req.UserForceClose = 0
+        with self.api_lock:
+            ret = self.api.ReqOrderInsert(req, self.next_id())
         if ret != 0:
             self._mark(ref, status="rejected", message="ret=%s" % ret)
         return ref
@@ -287,7 +357,8 @@ class Session(tdapi.CThostFtdcTraderSpi):
         req.InstrumentID = order["instrument"]
         req.ExchangeID = "SHFE"
         req.ActionFlag = tdapi.THOST_FTDC_AF_Delete
-        self.api.ReqOrderAction(req, self.next_id())
+        with self.api_lock:
+            self.api.ReqOrderAction(req, self.next_id())
 
     def snapshot(self, ref: str) -> dict | None:
         with self.lock:
@@ -359,6 +430,8 @@ class Feed(mdapi.CThostFtdcMdSpi):
             "last": _price(data.LastPrice),
             "bid": _price(data.BidPrice1),
             "ask": _price(data.AskPrice1),
+            "upper": _price(data.UpperLimitPrice),
+            "lower": _price(data.LowerLimitPrice),
         }
         with self.lock:
             self.quotes[quote["instrument"]] = quote
@@ -379,6 +452,21 @@ def _held(rows: list[dict], instrument: str, direction: str) -> int:
     if today > 0:
         return today
     return total
+
+
+def _held_split(rows: list[dict], instrument: str, direction: str) -> tuple[int, int, int]:
+    total = 0
+    today = 0
+    yd = 0
+    for row in rows:
+        if row["instrument"] != instrument or row["direction"] != direction:
+            continue
+        total += int(row["position"])
+        today += int(row.get("today") or 0)
+        yd += int(row.get("yd") or 0)
+    if today == 0 and yd == 0 and total > 0:
+        today = total
+    return today, yd, total
 
 
 def _cancelled(path: Path) -> bool:
@@ -407,7 +495,13 @@ def _record(session: Session, ref: str) -> dict:
     return {
         "instrument": order.get("instrument", ""),
         "side": order.get("side", ""),
-        "offset": "open" if order.get("offset") == tdapi.THOST_FTDC_OF_Open else "close-today",
+        "offset": (
+            "open"
+            if order.get("offset") == tdapi.THOST_FTDC_OF_Open
+            else "close-yesterday"
+            if order.get("offset") == tdapi.THOST_FTDC_OF_CloseYesterday
+            else "close-today"
+        ),
         "lots": order.get("volume", 0),
         "price": order.get("price", 0),
         "traded": order.get("traded", 0),
@@ -467,35 +561,46 @@ def _filled(session: Session, plans: list[dict]) -> None:
 
 
 def _flatten(session: Session, plan: dict, feed: Feed, qty: int | None = None) -> str:
+    """Close a partial open with market IOC. Five-level IOC only if market is rejected."""
     if qty is None:
         qty = int(plan.get("filled") or 0)
-    qty = int(qty)
-    if qty <= 0:
+    left = int(qty)
+    if left <= 0:
         return ""
     side = "sell" if plan["side"] == "buy" else "buy"
-    quote = _quote_ready(feed, plan["instrument"])
-    if quote is None:
-        return "%s 有成交但没有行情，单腿还在" % plan["instrument"]
-    price = rules.market_price(side, quote["bid"], quote["ask"], plan["tick"])
-    if price is None:
-        return "%s 平不掉，没有对手价" % plan["instrument"]
-    ref = session.send(plan["instrument"], side, tdapi.THOST_FTDC_OF_CloseToday, price, qty)
-    session.wait_refs([ref], 3)
-    got = session.traded(ref)
-    if got < qty and not session.finished(ref):
-        session.cancel(ref)
-        session.wait_refs([ref], 2)
-        got = session.traded(ref)
-        left = qty - got
-        price2 = rules.limit_price(side, price, plan["tick"], 2) if left else None
-        if left and price2 is not None:
-            ref2 = session.send(plan["instrument"], side, tdapi.THOST_FTDC_OF_CloseToday, price2, left)
-            session.wait_refs([ref2], 3)
-            got += session.traded(ref2)
-            if session.traded(ref2) < left and not session.finished(ref2):
-                session.cancel(ref2)
-    if got < qty:
-        return "%s 单腿平掉 %s，还剩 %s，请立刻处理" % (plan["instrument"], got, qty - got)
+    style = "market"
+    got = 0
+    deadline = time.time() + 20
+    while left > 0 and time.time() < deadline:
+        quote = feed.snapshot().get(plan["instrument"])
+        protect = 0.0
+        if style == "market":
+            price = _protect_price(side, quote, float(plan["tick"]))
+            if price is None:
+                if time.time() + 3 >= deadline:
+                    style = "five"
+                time.sleep(0.2)
+                continue
+            protect = price
+        ref = session.send_close_ioc(
+            plan["instrument"],
+            side,
+            tdapi.THOST_FTDC_OF_CloseToday,
+            min(left, MARKET_MAX_LOTS),
+            style,
+            protect,
+        )
+        session.wait_refs([ref], 1)
+        if style == "market" and _market_rejected(session, [ref]):
+            style = "five"
+            continue
+        filled = session.traded(ref)
+        got += filled
+        left -= filled
+        if left > 0:
+            time.sleep(0.5)
+    if left > 0:
+        return "%s 单腿平掉 %s，还剩 %s，请立刻处理" % (plan["instrument"], got, left)
     return "%s 单腿已平" % plan["instrument"]
 
 
@@ -698,7 +803,7 @@ def _close_legs(signal: dict, positions: list[dict]) -> tuple[list[dict], str]:
     for key, direction, side in (("long", "long", "sell"), ("short", "short", "buy")):
         leg = signal[key]
         instrument = leg["instrument"]
-        qty = _held(positions, instrument, direction)
+        today, yd, qty = _held_split(positions, instrument, direction)
         other = "short" if direction == "long" else "long"
         backwards = _held(positions, instrument, other)
         if backwards and qty == 0:
@@ -707,16 +812,307 @@ def _close_legs(signal: dict, positions: list[dict]) -> tuple[list[dict], str]:
         use = min(qty, int(leg["lots"]))
         if use <= 0:
             continue
+        close_today = min(today, use)
+        close_yd = min(yd, use - close_today)
+        if close_today == 0 and close_yd == 0:
+            close_today = use
         legs.append(
             {
                 "instrument": instrument,
                 "side": side,
                 "lots": use,
+                "today": close_today,
+                "yd": close_yd,
                 "tick": leg["tick"],
             }
         )
     note = "；".join(notes)
     return legs, note
+
+
+def _query_close_positions(session: Session) -> list[dict]:
+    rows = session.query_positions()
+    if rows:
+        return rows
+    time.sleep(1.1)
+    return session.query_positions()
+
+
+def _close_detail(started: list[dict], positions: list[dict]) -> tuple[str, bool]:
+    bits = []
+    ok = True
+    for leg in started:
+        direction = "long" if leg["side"] == "sell" else "short"
+        left = min(_held(positions, leg["instrument"], direction), int(leg["lots"]))
+        filled = max(0, int(leg["lots"]) - left)
+        side = "买" if leg["side"] == "buy" else "卖"
+        bits.append("市价IOC %s %s %s 手，成 %s" % (side, leg["instrument"], leg["lots"], filled))
+        if left > 0:
+            ok = False
+    text = "；".join(bits) if bits else "这两腿没有可平的仓"
+    if not ok:
+        text += "。还有没平完的，请在风控端核对"
+    return text, ok
+
+
+def _close_chunks(volume: int) -> list[int]:
+    left = int(volume)
+    chunks = []
+    while left > 0:
+        take = min(left, MARKET_MAX_LOTS)
+        chunks.append(take)
+        left -= take
+    return chunks
+
+
+def _leftover_sn_cap(account: str, signal: dict) -> int:
+    if str(signal.get("trade_date") or "") != LEFTOVER_SN_DATE:
+        return 0
+    legs = {
+        str((signal.get("long") or {}).get("instrument") or ""),
+        str((signal.get("short") or {}).get("instrument") or ""),
+    }
+    if LEFTOVER_SN in legs:
+        return 0
+    return int(LEFTOVER_SN_CAP.get(account) or 0)
+
+
+def _sn_close_plan(today: int, yd: int, total: int, cap_left: int) -> list[tuple[str, int]]:
+    use = min(int(total), int(cap_left))
+    if use <= 0:
+        return []
+    close_yd = min(int(yd), use)
+    close_today = min(int(today), use - close_yd)
+    if close_yd == 0 and close_today == 0:
+        close_yd = use
+    legs = []
+    if close_yd:
+        legs.append((tdapi.THOST_FTDC_OF_CloseYesterday, close_yd))
+    if close_today:
+        legs.append((tdapi.THOST_FTDC_OF_CloseToday, close_today))
+    return legs
+
+
+def _close_leftover_sn(session: Session, feed: Feed, cap: int, deadline: datetime, cancel: Path) -> str:
+    """Buy-close leftover SN2702 only. Never open, and never close more than the cap."""
+    start_short = None
+    target = 0
+    closed = 0
+    style = "market"
+    while datetime.now() < deadline and not _cancelled(cancel):
+        try:
+            positions = _query_close_positions(session)
+        except RuntimeError:
+            time.sleep(1.0)
+            continue
+        today, yd, total = _held_split(positions, LEFTOVER_SN, "short")
+        long_pos = _held_split(positions, LEFTOVER_SN, "long")[2]
+        if long_pos:
+            return "sn2702 有多仓，未平空仓"
+        if start_short is None:
+            start_short = total
+            target = min(start_short, int(cap))
+            if target <= 0:
+                return "没有 leftover sn2702 空仓"
+        if total > start_short:
+            return "sn2702 空仓从 %s 升到 %s，停止平仓以免平到新开仓" % (start_short, total)
+        if total <= start_short:
+            closed = max(closed, start_short - total)
+        if closed >= target or total <= 0:
+            time.sleep(1.1)
+            try:
+                positions = session.query_positions()
+            except RuntimeError:
+                continue
+            today, yd, total = _held_split(positions, LEFTOVER_SN, "short")
+            if total <= start_short:
+                closed = max(closed, start_short - total)
+            if closed >= target or total <= 0:
+                return "sn2702 leftover 已平 %s 手" % closed
+            continue
+        need = min(total, target - closed)
+        legs = _sn_close_plan(today, yd, total, need)
+        if not legs:
+            time.sleep(1.0)
+            continue
+        protect = 0.0
+        if style == "market":
+            price = _protect_price("buy", feed.snapshot().get(LEFTOVER_SN), LEFTOVER_SN_TICK)
+            if price is None:
+                time.sleep(0.2)
+                continue
+            protect = price
+        refs = []
+        for offset, volume in legs:
+            if offset == tdapi.THOST_FTDC_OF_Open:
+                return "sn2702 平仓拒绝开仓方向"
+            for chunk in _close_chunks(volume):
+                refs.append(
+                    session.send_close_ioc(LEFTOVER_SN, "buy", offset, chunk, style, protect)
+                )
+        if refs:
+            session.wait_refs(refs, 1)
+            if style == "market" and _market_rejected(session, refs):
+                style = "five"
+        time.sleep(1.0)
+    if start_short is None:
+        return "sn2702 leftover 未查到持仓"
+    left = max(0, target - closed)
+    if left <= 0:
+        return "sn2702 leftover 已平 %s 手" % closed
+    return "sn2702 leftover 还剩 %s 手未平" % left
+
+
+def _join_note(note: str, detail: str) -> str:
+    if note and detail:
+        return note + "。" + detail
+    return note or detail
+
+
+def _start_leftover_sn(session: Session, feed: Feed, sn_cap: int, cancel: Path) -> tuple[threading.Thread | None, dict]:
+    """Start the leftover SN close at once. The open keeps the main thread."""
+    box = {"note": ""}
+    if not sn_cap:
+        return None, box
+
+    def run() -> None:
+        try:
+            box["note"] = _close_leftover_sn(session, feed, sn_cap, LEFTOVER_SN_STOP, cancel)
+        except Exception as exc:
+            box["note"] = "sn2702 leftover 平仓出错：%s" % exc
+
+    worker = threading.Thread(target=run, name="leftover-sn-close", daemon=False)
+    worker.start()
+    return worker, box
+
+
+def _finish_leftover_sn(worker: threading.Thread | None, box: dict, detail: str) -> str:
+    if worker is not None:
+        worker.join()
+    return _join_note(str(box.get("note") or ""), detail)
+
+
+def _after_open_leftover_sn(session: Session, feed: Feed, sn_cap: int, open_at: datetime, cancel: Path, detail: str) -> str:
+    """Used when there is no open to run beside the leftover SN close."""
+    if not sn_cap or _cancelled(cancel):
+        return detail
+    if datetime.now() < open_at and not _wait_until(open_at, cancel):
+        return detail
+    if datetime.now() >= LEFTOVER_SN_STOP:
+        return detail
+    worker, box = _start_leftover_sn(session, feed, sn_cap, cancel)
+    return _finish_leftover_sn(worker, box, detail)
+
+
+def _protect_price(side: str, quote: dict | None, tick: float) -> float | None:
+    if not quote:
+        return None
+    raw = quote.get("upper") if side == "buy" else quote.get("lower")
+    if not raw:
+        return None
+    return rules.align_tick(float(raw), tick)
+
+
+def _market_rejected(session: Session, refs: list[str]) -> bool:
+    for ref in refs:
+        order = session.snapshot(ref) or {}
+        if order.get("style") != "market":
+            continue
+        if order.get("status") != "rejected":
+            continue
+        message = str(order.get("message") or "")
+        if "交易时间" in message or "平仓" in message or "平今" in message or "平昨" in message:
+            continue
+        return True
+    return False
+
+
+def _work_close(session: Session, feed: Feed, signal: dict, close_at: datetime, cancel: Path, sent_path: Path) -> dict:
+    deadline = rules.close_retry_until(close_at)
+    started = None
+    note = ""
+    sent = False
+    style = "market"
+    positions: list[dict] = []
+    while datetime.now() < deadline:
+        if _cancelled(cancel):
+            if not sent:
+                return {"ok": True, "sent": False, "cancelled": True, "detail": "平仓前已停下"}
+            break
+        try:
+            positions = _query_close_positions(session)
+        except RuntimeError as exc:
+            time.sleep(1.0)
+            if datetime.now() >= deadline:
+                return {"ok": False, "sent": sent, "finished": True, "detail": "%s，平仓未完成" % exc, "orders": _describe(session)}
+            continue
+        legs, note = _close_legs(signal, positions)
+        if not legs:
+            time.sleep(1.1)
+            try:
+                positions = session.query_positions()
+            except RuntimeError:
+                continue
+            legs, note = _close_legs(signal, positions)
+        if started is None and legs:
+            started = [dict(leg) for leg in legs]
+        if not legs:
+            detail, ok = _close_detail(started or [], positions)
+            if note:
+                detail = note + "。" + detail
+            return {"ok": True, "sent": sent, "finished": True, "detail": detail, "orders": _describe(session)}
+        if not sent:
+            sent_path.write_text("sent", encoding="utf-8")
+            sent = True
+        refs = []
+        quotes = feed.snapshot()
+        for leg in legs:
+            protect = 0.0
+            if style == "market":
+                price = _protect_price(leg["side"], quotes.get(leg["instrument"]), float(leg["tick"]))
+                if price is None:
+                    refs = []
+                    break
+                protect = price
+            if int(leg.get("today") or 0) > 0:
+                for chunk in _close_chunks(int(leg["today"])):
+                    refs.append(
+                        session.send_close_ioc(
+                            leg["instrument"],
+                            leg["side"],
+                            tdapi.THOST_FTDC_OF_CloseToday,
+                            chunk,
+                            style,
+                            protect,
+                        )
+                    )
+            if int(leg.get("yd") or 0) > 0:
+                for chunk in _close_chunks(int(leg["yd"])):
+                    refs.append(
+                        session.send_close_ioc(
+                            leg["instrument"],
+                            leg["side"],
+                            tdapi.THOST_FTDC_OF_CloseYesterday,
+                            chunk,
+                            style,
+                            protect,
+                        )
+                    )
+        if refs:
+            session.wait_refs(refs, 1)
+            if style == "market" and _market_rejected(session, refs):
+                style = "five"
+    try:
+        positions = _query_close_positions(session)
+    except RuntimeError:
+        positions = positions or []
+    detail, ok = _close_detail(started or [], positions)
+    if note:
+        detail = note + "。" + detail
+    if not started:
+        detail = note or "这两腿没有可平的仓"
+        ok = True
+    return {"ok": ok, "sent": sent, "finished": True, "detail": detail, "orders": _describe(session)}
 
 
 def _describe(session: Session) -> list[dict]:
@@ -760,8 +1156,12 @@ def execute(job: dict) -> dict:
     api.RegisterFront(cfg["trade_front"])
     api.Init()
     instruments = [signal["long"]["instrument"], signal["short"]["instrument"]]
+    sn_cap = _leftover_sn_cap(account, signal) if action == "open" else 0
+    quote_instruments = list(instruments)
+    if sn_cap and LEFTOVER_SN not in quote_instruments:
+        quote_instruments.append(LEFTOVER_SN)
     md = mdapi.CThostFtdcMdApi.CreateFtdcMdApi(str(md_flow) + os.sep)
-    feed = Feed(md, cfg, instruments)
+    feed = Feed(md, cfg, quote_instruments)
     md.RegisterSpi(feed)
     md.RegisterFront(front)
     md.Init()
@@ -774,7 +1174,7 @@ def execute(job: dict) -> dict:
     if not feed.logged_in.wait(15) or feed.error:
         return {"ok": False, "sent": False, "detail": feed.error or "行情登录超时，未报单"}
     try:
-        positions = session.query_positions()
+        positions = session.query_positions() if action == "open" else _query_close_positions(session)
     except RuntimeError as exc:
         return {"ok": False, "sent": False, "detail": "%s，未报单" % exc}
 
@@ -784,26 +1184,39 @@ def execute(job: dict) -> dict:
         long_lots = int(signal["long"]["lots"])
         short_lots = int(signal["short"]["lots"])
         if long_have >= long_lots and short_have >= short_lots:
-            return {"ok": True, "sent": False, "already": True, "finished": True, "detail": "这对仓已经在，不再开仓", "orders": []}
+            detail = _after_open_leftover_sn(
+                session, feed, sn_cap, open_at, cancel, "这对仓已经在，不再开仓"
+            )
+            return {"ok": True, "sent": False, "already": True, "finished": True, "detail": detail, "orders": []}
         if long_have or short_have:
+            detail = _after_open_leftover_sn(
+                session,
+                feed,
+                sn_cap,
+                open_at,
+                cancel,
+                "持仓和信号不一致，不追加开仓，也不会自动平",
+            )
             return {
                 "ok": False,
                 "sent": False,
                 "finished": True,
                 "skip_close": True,
-                "detail": "持仓和信号不一致，不追加开仓，也不会自动平",
+                "detail": detail,
                 "orders": [],
             }
         if not _wait_until(open_at, cancel):
             return {"ok": True, "sent": False, "cancelled": True, "detail": "开仓前已停下"}
         if _cancelled(cancel):
             return {"ok": True, "sent": False, "cancelled": True, "detail": "开仓前已停下"}
+        sn_worker, sn_box = _start_leftover_sn(session, feed, sn_cap, cancel)
         quotes = None
         got_at = None
         deadline = open_at + rules.OPEN_LATE
         while datetime.now() <= deadline:
             if _cancelled(cancel):
-                return {"ok": True, "sent": False, "cancelled": True, "detail": "开仓前已停下"}
+                detail = _finish_leftover_sn(sn_worker, sn_box, "开仓前已停下")
+                return {"ok": True, "sent": False, "cancelled": True, "detail": detail}
             got = {item: _quote_ready(feed, item) for item in instruments}
             if all(got.values()):
                 quotes = got
@@ -816,7 +1229,8 @@ def execute(job: dict) -> dict:
             or not rules.initial_open_allowed(got_at, open_at)
             or not rules.initial_open_allowed(datetime.now(), open_at)
         ):
-            return {"ok": False, "sent": False, "finished": True, "detail": "21:01 前没有两腿行情，未开仓", "orders": []}
+            detail = _finish_leftover_sn(sn_worker, sn_box, "21:01 前没有两腿行情，未开仓")
+            return {"ok": False, "sent": False, "finished": True, "detail": detail, "orders": []}
         plans = []
         for leg in _open_legs(signal):
             plans.append(
@@ -831,13 +1245,15 @@ def execute(job: dict) -> dict:
                 }
             )
         detail, sent = _work_open(session, plans, feed, deadline, cancel, sent_path)
+        open_detail = detail
+        detail = _finish_leftover_sn(sn_worker, sn_box, detail)
         if not sent:
             if _cancelled(cancel):
                 return {"ok": True, "sent": False, "cancelled": True, "detail": "开仓前已停下", "orders": []}
             return {"ok": False, "sent": False, "finished": True, "detail": detail, "orders": []}
         orders = _describe(session)
         held = all(int(plan["kept"]) > 0 for plan in plans)
-        stuck = any(word in detail for word in ("还剩", "单腿还在", "平不掉"))
+        stuck = any(word in open_detail for word in ("还剩", "单腿还在", "平不掉"))
         return {"ok": held and not stuck, "sent": True, "finished": True, "detail": detail, "orders": orders}
 
     legs, note = _close_legs(signal, positions)
@@ -845,33 +1261,13 @@ def execute(job: dict) -> dict:
         detail = note or "这两腿没有可平的仓"
         return {"ok": True, "sent": False, "finished": True, "detail": detail, "orders": []}
     start = close_at - rules.CLOSE_EARLY
-    if not _wait_until(start, cancel):
+    if datetime.now() < start and not _wait_until(start, cancel):
         return {"ok": True, "sent": False, "cancelled": True, "detail": "平仓前已停下"}
-    quotes = None
-    while datetime.now() <= close_at:
-        if _cancelled(cancel):
-            return {"ok": True, "sent": False, "cancelled": True, "detail": "平仓前已停下"}
-        got = {item["instrument"]: _quote_ready(feed, item["instrument"]) for item in legs}
-        if all(got.values()):
-            quotes = got
-            break
-        time.sleep(0.02)
-    now = datetime.now()
-    if quotes is None or not rules.initial_close_allowed(now, close_at):
-        return {"ok": False, "sent": False, "finished": True, "detail": "14:55 前没有行情，未平仓", "orders": []}
-    plans, why = _plans_from_quotes(legs, quotes, immediate=True)
-    if not plans:
-        return {"ok": False, "sent": False, "finished": True, "detail": why, "orders": []}
+    if _cancelled(cancel):
+        return {"ok": True, "sent": False, "cancelled": True, "detail": "平仓前已停下"}
     if not rules.initial_close_allowed(datetime.now(), close_at):
-        return {"ok": False, "sent": False, "finished": True, "detail": "已过 14:55 平仓窗口，未平仓", "orders": []}
-    sent_path.write_text("sent", encoding="utf-8")
-    _fire_pair(session, plans, tdapi.THOST_FTDC_OF_CloseToday)
-    detail = _manage_close(session, plans)
-    if note:
-        detail = note + "。" + detail
-    orders = _describe(session)
-    full = all(int(plan["filled"]) >= int(plan["lots"]) for plan in plans)
-    return {"ok": full, "sent": True, "finished": True, "detail": detail, "orders": orders}
+        return {"ok": False, "sent": False, "finished": True, "detail": "已过 15:00 平仓窗口，未平仓", "orders": []}
+    return _work_close(session, feed, signal, close_at, cancel, sent_path)
 
 
 def main() -> int:

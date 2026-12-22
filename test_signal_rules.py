@@ -140,9 +140,15 @@ def test_launch_skips_a_repeat_and_a_miss():
     done["open_state"] = "sent"
     assert rules.launch_action(done, datetime(2026, 12, 7, 21, 0, 1)) is None
     assert rules.launch_action(done, datetime(2026, 12, 8, 14, 53, 0)) == "close"
-    assert rules.initial_close_allowed(datetime(2026, 12, 8, 14, 54, 49), rules.parse_when(signal["close_at"])) is False
-    assert rules.initial_close_allowed(datetime(2026, 12, 8, 14, 54, 50), rules.parse_when(signal["close_at"])) is True
-    assert rules.initial_close_allowed(datetime(2026, 12, 8, 14, 55, 1), rules.parse_when(signal["close_at"])) is False
+    close_at = rules.parse_when(signal["close_at"])
+    assert rules.initial_close_allowed(datetime(2026, 12, 8, 14, 54, 49), close_at) is False
+    assert rules.initial_close_allowed(datetime(2026, 12, 8, 14, 54, 50), close_at) is True
+    assert rules.initial_close_allowed(datetime(2026, 12, 8, 14, 55, 1), close_at) is True
+    assert rules.initial_close_allowed(datetime(2026, 12, 8, 14, 59, 59), close_at) is True
+    assert rules.initial_close_allowed(datetime(2026, 12, 8, 15, 0, 0), close_at) is False
+    assert rules.close_retry_until(close_at) == datetime(2026, 12, 8, 15, 0, 0)
+    assert rules.launch_action(done, datetime(2026, 12, 8, 14, 57, 0)) == "close"
+    assert rules.launch_action(done, datetime(2026, 12, 8, 15, 0, 1)) == "close-missed"
 
 
 def test_weekend_is_rejected_and_monday_opens_friday_night():

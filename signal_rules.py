@@ -22,7 +22,8 @@ MAX_LOTS = 100
 
 OPEN_LATE = timedelta(minutes=1)
 CLOSE_EARLY = timedelta(seconds=10)
-CLOSE_LATE = timedelta(seconds=2)
+# 14:55 leaves five minutes before the 15:00 bell. Keep retrying in that window.
+CLOSE_LATE = timedelta(minutes=5)
 PREP_OPEN = timedelta(seconds=180)
 PREP_CLOSE = timedelta(seconds=180)
 
@@ -375,8 +376,12 @@ def initial_open_allowed(now: datetime, open_at: datetime) -> bool:
     return open_at <= now <= open_at + OPEN_LATE
 
 
+def close_retry_until(close_at: datetime) -> datetime:
+    return close_at + CLOSE_LATE
+
+
 def initial_close_allowed(now: datetime, close_at: datetime) -> bool:
-    return close_at - CLOSE_EARLY <= now <= close_at
+    return close_at - CLOSE_EARLY <= now < close_retry_until(close_at)
 
 
 def launch_action(run: dict, now: datetime) -> str | None:

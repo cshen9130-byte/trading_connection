@@ -4,7 +4,8 @@
 It listens on 127.0.0.1 only. Desks call the website API, and that host
 forwards here. A desk does not run a second copy. A run with a signal is
 watched here. About a minute before 21:00 or 14:55 this process starts
-signal_execute.py. It does not send an order itself.
+signal_execute.py. The close uses a market IOC and keeps retrying until
+15:00. It does not send an order itself.
 """
 from __future__ import annotations
 

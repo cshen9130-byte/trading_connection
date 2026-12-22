@@ -1,0 +1,10 @@
+---
+description: Before implementing an order strategy, check the Excel order-type workbooks and keep them current.
+alwaysApply: true
+---
+
+# Order strategies
+
+Before implementing or changing a strategy that sends orders, read `order_strategy.md` and follow it.
+
+Check `exchange_order_types.xlsx` and `strategy_order_types.xlsx` first. If either file is older than 7 days, update it before changing order code. After any open or close order-type change, update `strategy_order_types.xlsx` in the same change.

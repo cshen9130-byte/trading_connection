@@ -310,18 +310,7 @@ def net_key(instrument, side, hedge):
     return "%s|%s|%s" % (instrument, side, hedge)
 
 
-FLIP_STATE = os.path.join(ROOT, "runtime", "close_flip_m.json")
 FOLLOWED_SPREAD = "SP m2705&m2709"
-
-
-def flip_done():
-    """True after rx222 has been flipped onto the copied m2705/m2709 side."""
-    try:
-        with open(FLIP_STATE, "r", encoding="utf-8") as handle:
-            payload = json.load(handle)
-    except (OSError, json.JSONDecodeError, TypeError):
-        return False
-    return bool(payload.get("done"))
 
 
 def spread_leg_held(combo_side, legs, instrument):
@@ -353,12 +342,6 @@ def cover_key(net, instrument, held, hedge):
     if len(found) == 1:
         return found[0]
     return direct
-
-
-def holds_followed_spread(action):
-    instrument = str((action or {}).get("instrument") or "")
-    key = str((action or {}).get("key") or "")
-    return instrument == FOLLOWED_SPREAD or key.startswith(FOLLOWED_SPREAD + "|")
 
 
 def ctp_offset(offset, exchange):
@@ -1281,14 +1264,6 @@ class Strategy:
         when = time.localtime(wall)
         if not tradable(action["instrument"], action["exchange"], when):
             self._once(action["source"], "hours", "wait %s, session closed" % action["instrument"])
-            return False
-        if action.get("op") == "close" and holds_followed_spread(action) and not flip_done():
-            self._once(
-                action.get("source") or "",
-                "flip-close",
-                "%s close of %s waits until rx222 m2705/m2709 is flipped to the copied side"
-                % (self.source, action.get("instrument")),
-            )
             return False
         return True
 
