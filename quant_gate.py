@@ -9,6 +9,7 @@ quant_service on its own localhost. A laptop does not SSH.
 from __future__ import annotations
 
 import base64
+import gzip
 import hashlib
 import hmac
 import json
@@ -34,11 +35,16 @@ TRADING_IPS = {
 }
 TOKEN_TTL = 7 * 24 * 3600
 MAX_BODY = 20000
+MAX_BOOK = 16 * 1024 * 1024
+BOOK_STALE = 180
 _PATH = re.compile(r"^/api/[A-Za-z0-9_./-]*$")
 _QUERY = re.compile(r"^account=[A-Za-z0-9]+$")
 _jobs: queue.Queue = queue.Queue(20)
 _waiters: dict[str, tuple[threading.Event, dict]] = {}
 _waiters_lock = threading.Lock()
+_book_lock = threading.Lock()
+_book_raw = b""
+_book_as_of = 0.0
 
 _failures: dict[str, list[float]] = {}
 
@@ -119,16 +125,27 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send(self, code: int, payload: dict) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self._send_bytes(code, body)
+
+    def _send_bytes(self, code: int, body: bytes, gzip_ok: bool = False) -> None:
+        encoding = ""
+        packed = body
+        accept = (self.headers.get("Accept-Encoding") or "").lower()
+        if gzip_ok and "gzip" in accept and len(body) > 1024:
+            packed = gzip.compress(body, compresslevel=5)
+            encoding = "gzip"
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(len(packed)))
         self.send_header("Cache-Control", "no-store")
+        if encoding:
+            self.send_header("Content-Encoding", encoding)
         self.end_headers()
-        self.wfile.write(body)
+        self.wfile.write(packed)
 
-    def _read_body(self) -> bytes:
+    def _read_body(self, limit: int = MAX_BODY) -> bytes:
         length = int(self.headers.get("Content-Length") or 0)
-        if length < 0 or length > MAX_BODY:
+        if length < 0 or length > limit:
             raise ValueError("内容太长")
         if length == 0:
             return b""
@@ -141,6 +158,10 @@ class Handler(BaseHTTPRequestHandler):
         return ""
 
     def do_GET(self) -> None:  # noqa: N802
+        path = self.path.split("?", 1)[0]
+        if path == "/book":
+            self._book_get()
+            return
         self._proxy("GET")
 
     def do_POST(self) -> None:  # noqa: N802
@@ -154,7 +175,53 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/bridge/result":
             self._bridge_result()
             return
+        if path == "/book/push":
+            self._book_push()
+            return
         self._proxy("POST")
+
+    def _book_get(self) -> None:
+        if not valid(self._bearer()):
+            self._send(401, {"ok": False, "error": "请重新登录"})
+            return
+        with _book_lock:
+            raw = _book_raw
+            as_of = _book_as_of
+        if not raw or time.time() - as_of > BOOK_STALE:
+            self._send(502, {"ok": False, "error": "服务器融航还没有数据"})
+            return
+        self._send_bytes(200, raw, gzip_ok=True)
+
+    def _book_push(self) -> None:
+        if not self._from_trading_server():
+            self._send(403, {"ok": False, "error": "拒绝"})
+            return
+        try:
+            raw = self._read_body(MAX_BOOK)
+        except ValueError:
+            self._send(400, {"ok": False, "error": "读不懂请求"})
+            return
+        encoding = (self.headers.get("Content-Encoding") or "").lower()
+        if encoding == "gzip":
+            try:
+                raw = gzip.decompress(raw)
+            except OSError:
+                self._send(400, {"ok": False, "error": "读不懂请求"})
+                return
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeError, json.JSONDecodeError):
+            self._send(400, {"ok": False, "error": "读不懂请求"})
+            return
+        if not isinstance(payload, dict) or payload.get("ok") is not True or not payload.get("accounts"):
+            self._send(400, {"ok": False, "error": "读不懂请求"})
+            return
+        packed = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        with _book_lock:
+            global _book_raw, _book_as_of
+            _book_raw = packed
+            _book_as_of = time.time()
+        self._send(200, {"ok": True})
 
     def _session(self) -> None:
         ip = self._client_ip()
